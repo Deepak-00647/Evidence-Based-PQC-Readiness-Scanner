@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Compare Scans — {{ asset.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Scan History Comparison — {{ asset.name }}</h1>
+    <p class="page-subtitle">
+      Comparing Baseline Scan #{{ baseline_scan.id }} ({{ baseline_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }})
+      &rarr; Target Scan #{{ target_scan.id }} ({{ target_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }})
+    </p>
+  </div>
+  <a href="{{ url_for('assets.asset_detail', asset_id=asset.id) }}" class="btn btn-secondary">&larr; Back to Asset</a>
+</div>
+
+<section class="grid grid-4" style="margin-bottom: 18px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Changed</div>
+    <div class="kpi-value">{{ comparison.counts.Changed }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Unchanged</div>
+    <div class="kpi-value">{{ comparison.counts.Unchanged }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Added / Removed</div>
+    <div class="kpi-value">{{ comparison.counts.Added + comparison.counts.Removed }}</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Unknown in Both</div>
+    <div class="kpi-value">{{ comparison.counts.Unknown }}</div>
+  </div>
+</section>
+
+<div class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Observed Telemetry Delta</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Attribute</th>
+          <th>Baseline (#{{ baseline_scan.id }})</th>
+          <th>Target (#{{ target_scan.id }})</th>
+          <th>Status</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in comparison.rows %}
+          <tr>
+            <td><strong>{{ row.attribute }}</strong></td>
+            <td class="mono">{{ row.baseline_value }}</td>
+            <td class="mono">{{ row.target_value }}</td>
+            <td>
+              <span class="badge {{ 'badge-warning' if row.change_status == 'Changed' else 'badge-success' if row.change_status == 'Added' else 'badge-danger' if row.change_status == 'Removed' else 'badge-neutral' }}">
+                {{ row.change_status }}
+              </span>
+            </td>
+            <td class="help-text">{{ row.notes }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2 class="card-title">Readiness Domain Comparison</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Domain</th>
+          <th>Baseline Status (Confidence)</th>
+          <th>Target Status (Confidence)</th>
+          <th>Delta</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in comparison.finding_rows %}
+          <tr>
+            <td><strong>{{ row.attribute }}</strong></td>
+            <td>{{ row.baseline_value }}</td>
+            <td>{{ row.target_value }}</td>
+            <td><span class="badge badge-info">{{ row.change_status }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,27 @@
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local environment & database
+.env
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Logs & temporary uploads
+logs/
+*.log
+uploads/
+
+# Generated archives & test outputs
+*.zip
+.coverage
+htmlcov/

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Migration Actions{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>PQC Migration Actions &amp; Reference Templates</h1>
+    <p class="page-subtitle">Track remediation tasks grounded in observed findings and review template snippets requiring administrator validation.</p>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Create New Migration Action</h2>
+    {% if not assets %}
+      <div class="empty-state">Register at least one asset before creating migration actions.</div>
+    {% else %}
+      <form method="post" action="{{ url_for('actions.create_action') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="asset_id">Asset *</label>
+            <select id="asset_id" name="asset_id" required>
+              {% for a in assets %}
+                <option value="{{ a.id }}">{{ a.name }} ({{ a.host }}:{{ a.port }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="priority">Priority *</label>
+            <select id="priority" name="priority">
+              {% for p in priorities %}
+                <option value="{{ p }}">{{ p|title }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="owner">Owner *</label>
+            <input type="text" id="owner" name="owner" required placeholder="e.g., Network Ops">
+          </div>
+          <div class="form-group">
+            <label for="target_date">Target Date</label>
+            <input type="date" id="target_date" name="target_date">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="recommendation">Recommendation / Action *</label>
+          <input type="text" id="recommendation" name="recommendation" required placeholder="e.g., Test X25519MLKEM768 support on staging TLS terminator">
+        </div>
+        <div class="form-group">
+          <label for="evidence_source">Evidence / Source Finding *</label>
+          <input type="text" id="evidence_source" name="evidence_source" required placeholder="e.g., Scan #3 observed classical X25519 only">
+        </div>
+        <div class="form-group">
+          <label for="notes">Notes</label>
+          <textarea id="notes" name="notes" rows="2"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Create Action</button>
+      </form>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Filter Tracked Actions</h2>
+    <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px;">
+      <a href="{{ url_for('actions.list_actions') }}" class="btn btn-sm {{ 'btn-primary' if not status_filter else 'btn-secondary' }}">All</a>
+      {% for st in statuses %}
+        <a href="{{ url_for('actions.list_actions', status=st) }}" class="btn btn-sm {{ 'btn-primary' if status_filter == st else 'btn-secondary' }}">{{ st }}</a>
+      {% endfor %}
+    </div>
+    <p class="help-text">
+      Workflow stages: <strong>Open</strong> &rarr; <strong>Planned</strong> &rarr; <strong>In Progress</strong> &rarr; <strong>Verified</strong> (verified only after re-scanning and confirming stored evidence).
+    </p>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Tracked Migration Actions ({{ actions|length }})</h2>
+  {% if not actions %}
+    <div class="empty-state">No migration actions match the current filter.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset &amp; Evidence</th>
+            <th>Recommendation</th>
+            <th>Workflow Update</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for act in actions %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.asset_detail', asset_id=act.asset_id) }}"><strong>{{ act.asset.name }}</strong></a>
+                <div class="help-text" style="margin-top: 4px;"><strong>Basis:</strong> {{ act.evidence_source }}</div>
+                {% if act.notes %}<div class="help-text"><strong>Notes:</strong> {{ act.notes }}</div>{% endif %}
+              </td>
+              <td>{{ act.recommendation }}</td>
+              <td style="min-width: 280px;">
+                <form method="post" action="{{ url_for('actions.update_action', action_id=act.id) }}" style="display: grid; gap: 6px;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                  <div style="display: flex; gap: 6px;">
+                    <select name="status" aria-label="Status">
+                      {% for st in statuses %}
+                        <option value="{{ st }}" {% if act.status == st %}selected{% endif %}>{{ st }}</option>
+                      {% endfor %}
+                    </select>
+                    <select name="priority" aria-label="Priority">
+                      {% for p in priorities %}
+                        <option value="{{ p }}" {% if act.priority == p %}selected{% endif %}>{{ p|title }}</option>
+                      {% endfor %}
+                    </select>
+                  </div>
+                  <div style="display: flex; gap: 6px;">
+                    <input type="text" name="owner" value="{{ act.owner }}" required placeholder="Owner">
+                    <input type="date" name="target_date" value="{{ act.target_date.isoformat() if act.target_date else '' }}">
+                  </div>
+                  <input type="text" name="notes" value="{{ act.notes }}" placeholder="Update notes...">
+                  <div style="display: flex; gap: 6px;">
+                    <button type="submit" class="btn btn-primary btn-sm">Save</button>
+                  </div>
+                </form>
+                <form method="post" action="{{ url_for('actions.delete_action', action_id=act.id) }}" data-confirm="Delete this migration action?" style="margin-top: 6px;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                  <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">Reference Configuration Templates (Administrator Review Required)</h2>
+  <div class="alert alert-warning">
+    <strong>Template Disclaimer:</strong> The snippets below are illustrative configuration templates only. QuantumAudit does not apply, test, or validate changes on your servers.
+  </div>
+  <div class="grid grid-3">
+    {% for tpl in templates %}
+      <div style="border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: var(--bg-subtle);">
+        <strong>{{ tpl.title }}</strong>
+        <p class="help-text" style="margin: 6px 0;">{{ tpl.warning }}</p>
+        <pre class="code-block">{{ tpl.snippet }}</pre>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

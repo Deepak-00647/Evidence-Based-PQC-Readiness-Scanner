@@ -1,0 +1,247 @@
+{% extends "base.html" %}
+{% block title %}Risk Intelligence & Prioritization{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Cryptographic Risk Intelligence &amp; Migration Prioritization</h1>
+    <p class="page-subtitle">Deterministic, evidence-grounded risk scoring, Mosca HNDL prioritization, and ranked transition planning.</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('dashboard.index') }}" class="btn btn-secondary">Back to Dashboard</a>
+    <a href="{{ url_for('actions.list_actions') }}" class="btn btn-secondary">Migration Actions</a>
+  </div>
+</div>
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Critical Risk Assets</div>
+    <div class="kpi-value">{{ critical_risk_assets|length }}</div>
+    <div class="kpi-note">Score &ge; 75.0 with confirmed evidence</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">High Risk Assets</div>
+    <div class="kpi-value">{{ high_risk_assets|length }}</div>
+    <div class="kpi-note">Score 55.0 &ndash; 74.9</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Medium / Low Risk</div>
+    <div class="kpi-value">{{ medium_risk_assets|length }} / {{ low_risk_assets|length }}</div>
+    <div class="kpi-note">Score &lt; 55.0</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Insufficient / Partial Evidence</div>
+    <div class="kpi-value">{{ insufficient_evidence_assets|length }} / {{ incomplete_evidence_assets|length }}</div>
+    <div class="kpi-note">Missing core TLS scan vs any incomplete inputs</div>
+  </div>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">HNDL Priority Distribution</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Mosca HNDL Tier</th>
+            <th>Assets</th>
+            <th>Interpretation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge badge-danger">Critical</span></td>
+            <td><strong>{{ hndl_distribution['Critical'] }}</strong></td>
+            <td>Urgency score &ge; 75; timeline or sensitivity strongly exceeds assumed Z.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-warning">High</span></td>
+            <td><strong>{{ hndl_distribution['High'] }}</strong></td>
+            <td>Urgency score 55&ndash;74.9; near-term transition planning advised.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-info">Medium</span></td>
+            <td><strong>{{ hndl_distribution['Medium'] }}</strong></td>
+            <td>Urgency score 35&ndash;54.9; incorporate into standard migration cycle.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-success">Low</span></td>
+            <td><strong>{{ hndl_distribution['Low'] }}</strong></td>
+            <td>Urgency score &lt; 35 under user-supplied X, Y, Z assumptions.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-neutral">Insufficient Data</span></td>
+            <td><strong>{{ hndl_distribution['Insufficient Data'] }}</strong></td>
+            <td>Missing or invalid X, Y, or Z parameters (no defaults invented).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">PQC Readiness Distribution (Latest Scans)</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Observed Readiness</th>
+            <th>Assets</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge badge-success">Hybrid observed for this scan</span></td>
+            <td><strong>{{ readiness_dist.hybrid_confirmed }}</strong></td>
+            <td>X25519MLKEM768 confirmed (certificate authentication remains classical).</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-warning">Classical group negotiated</span></td>
+            <td><strong>{{ readiness_dist.classical_only }}</strong></td>
+            <td>Classical key exchange observed; HNDL exposure depends on X + Y vs Z.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-info">Partial / Probe Unverified</span></td>
+            <td><strong>{{ readiness_dist.partial_unverified }}</strong></td>
+            <td>Baseline TLS observed; hybrid probe unavailable or inconclusive.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-danger">TLS Scan Failed</span></td>
+            <td><strong>{{ readiness_dist.scan_failed }}</strong></td>
+            <td>Latest scan failed (not treated as evidence of readiness or failure).</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-neutral">Unscanned</span></td>
+            <td><strong>{{ readiness_dist.unscanned }}</strong></td>
+            <td>No baseline live TLS scan recorded.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Prioritized Migration Ranking ({{ risk_ranked_assets|length }} Assets)</h2>
+  {% if not risk_ranked_assets %}
+    <div class="empty-state">No accessible assets registered yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Rank / Asset</th>
+            <th>Risk Score</th>
+            <th>Priority</th>
+            <th>Confidence</th>
+            <th>Main Risk Reasons</th>
+            <th>Suggested Next Action</th>
+            <th>Inspect</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for prof in risk_ranked_assets %}
+            {% set r = prof.risk_evaluation %}
+            <tr>
+              <td>
+                <strong>#{{ loop.index }} · {{ prof.asset_name }}</strong>
+                <div class="help-text mono">{{ prof.host }}:{{ prof.port }} ({{ prof.environment }})</div>
+                <div class="help-text">{{ prof.evidence_references|join(' · ') }}</div>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-danger' if r.risk_category == 'Critical' else 'badge-warning' if r.risk_category in ['High', 'Medium'] else 'badge-success' if r.risk_category == 'Low' else 'badge-neutral' }}">
+                  {{ r.risk_category }} ({{ r.risk_score }}/100)
+                </span>
+                <div class="help-text">Tech: {{ r.technical_risk_category }} ({{ r.technical_risk_score }})</div>
+              </td>
+              <td>
+                <strong>{{ prof.priority_category }}</strong>
+                <div class="help-text">Score: {{ prof.priority_score }}/100</div>
+              </td>
+              <td>
+                <span class="badge badge-info">{{ r.evidence_confidence }}</span>
+                {% if prof.has_incomplete_evidence %}<div class="help-text">Partial inputs</div>{% endif %}
+              </td>
+              <td>
+                {% if prof.main_risk_reasons %}
+                  <ul style="margin: 0; padding-left: 16px; font-size: 0.85rem;">
+                    {% for reason in prof.main_risk_reasons[:3] %}
+                      <li>{{ reason }}</li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <span class="help-text">Minimal risk drivers</span>
+                {% endif %}
+              </td>
+              <td style="font-size: 0.86rem;">
+                <div>{{ prof.suggested_next_action }}</div>
+                {% if prof.assessment_requirement %}
+                  <div class="help-text"><strong>{{ prof.assessment_requirement }}</strong></div>
+                {% endif %}
+              </td>
+              <td>
+                <a href="{{ url_for('risk.asset_risk_detail', asset_id=prof.asset_id) }}" class="btn btn-primary btn-sm">Risk Details</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Recent Historical Risk Changes</h2>
+    {% if not recent_risk_changes %}
+      <div class="empty-state">No historical risk snapshots recorded yet. Run a live scan or snapshot an asset to track trends.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Assessed (UTC)</th>
+              <th>Methodology</th>
+              <th>Score / Category</th>
+              <th>Trend vs Prior</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in recent_risk_changes %}
+              {% set snap = item.snapshot %}
+              <tr>
+                <td><a href="{{ url_for('risk.asset_risk_detail', asset_id=snap.asset_id) }}"><strong>{{ snap.asset.name }}</strong></a></td>
+                <td>{{ snap.assessed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                <td>
+                  <span class="badge {{ 'badge-info' if snap.is_current_methodology else 'badge-warning' }}">
+                    {{ snap.methodology_label }}
+                  </span>
+                  <div class="help-text mono">{{ snap.effective_methodology_version }}</div>
+                </td>
+                <td>{{ snap.risk_score }}/100 ({{ snap.risk_category }})</td>
+                <td>
+                  <span class="badge {{ 'badge-danger' if item.comparison.status == 'Increased' else 'badge-success' if item.comparison.status == 'Decreased' else 'badge-neutral' }}">
+                    {{ item.comparison.status }}
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">
+      <span>Scoring Methodology &amp; Limitations ({{ risk_formula_version }})</span>
+      <span class="badge badge-info">Current Methodology</span>
+    </h2>
+    <p style="font-size: 0.9rem;">{{ risk_formula_doc }}</p>
+    <p style="font-size: 0.9rem;">{{ priority_formula_doc }}</p>
+    <p class="help-text">{{ limitations_doc }}</p>
+  </div>
+</section>
+{% endblock %}

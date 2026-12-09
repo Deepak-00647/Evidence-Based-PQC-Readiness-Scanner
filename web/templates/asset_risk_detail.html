@@ -1,0 +1,317 @@
+{% extends "base.html" %}
+{% block title %}Risk Intelligence — {{ asset.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>
+      Risk Intelligence: {{ asset.name }}
+      {% if asset.is_demo_sample %}<span class="badge badge-demo">DEMO SAMPLE</span>{% endif %}
+    </h1>
+    <p class="page-subtitle mono">{{ asset.host }}:{{ asset.port }} · {{ asset.environment|title }} · Sensitivity: {{ asset.data_sensitivity|title }} · Owner: {{ asset.owner }}</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('assets.asset_detail', asset_id=asset.id) }}" class="btn btn-secondary">Back to Asset</a>
+    <a href="{{ url_for('risk.overview') }}" class="btn btn-secondary">Fleet Risk Matrix</a>
+    {% if not g.current_user or g.current_user.role in ['admin', 'analyst'] %}
+      <form method="post" action="{{ url_for('risk.snapshot_asset_risk', asset_id=asset.id) }}" style="display: inline;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-primary">Record Risk Snapshot</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if risk_eval.latest_attempt_failed %}
+  <div class="alert alert-warning">
+    <strong>Failed Scan Attempt Excluded:</strong> Latest scan attempt (#{{ risk_eval.latest_failed_scan_id }}: {{ risk_eval.latest_failed_error or 'handshake failure' }}) did not complete TLS and is never treated as cryptographic evidence.
+    {% if evidence_scan %}
+      Assessment below uses last successful scan <strong>#{{ evidence_scan.id }}</strong> ({{ evidence_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }}).
+    {% endif %}
+  </div>
+{% endif %}
+
+{% if risk_eval.has_incomplete_evidence %}
+  <div class="alert alert-info">
+    <strong>Incomplete Evidence Notice:</strong> Evidence confidence is <strong>{{ risk_eval.evidence_confidence }}</strong>.
+    Missing items ({{ risk_eval.missing_evidence|join('; ') }}) are shown explicitly and are never filled with invented defaults.
+    {% if priority_profile.assessment_requirement %}
+      <div style="margin-top: 6px;"><strong>{{ priority_profile.assessment_requirement }}</strong></div>
+    {% endif %}
+  </div>
+{% endif %}
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Overall Risk Score &amp; Category</div>
+    <div class="kpi-value">{{ risk_eval.risk_score }}/100</div>
+    <div class="kpi-note">
+      <span class="badge {{ 'badge-danger' if risk_eval.risk_category == 'Critical' else 'badge-warning' if risk_eval.risk_category in ['High', 'Medium'] else 'badge-success' if risk_eval.risk_category == 'Low' else 'badge-neutral' }}">{{ risk_eval.risk_category }}</span>
+      <span class="help-text">Tech: {{ risk_eval.technical_risk_category }} ({{ risk_eval.technical_risk_score }})</span>
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Migration Priority</div>
+    <div class="kpi-value">{{ priority_profile.priority_score }}/100</div>
+    <div class="kpi-note">
+      <strong>{{ priority_profile.priority_category }}</strong>
+      {% if priority_profile.has_incomplete_evidence %}
+        <span class="badge badge-info">Partial Evidence</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Evidence Confidence</div>
+    <div class="kpi-value">{{ risk_eval.evidence_confidence }}</div>
+    <div class="kpi-note">
+      {% if evidence_scan %}
+        Based on <a href="{{ url_for('assets.scan_detail', scan_id=evidence_scan.id) }}">Scan #{{ evidence_scan.id }}</a>
+      {% else %}
+        No successful baseline scan
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+      <div class="kv-key">Component Breakdown</div>
+    <div class="kpi-value" style="font-size: 1.15rem;">
+      Tech {{ '%+0.1f'|format(risk_eval.technical_risk_points) }} ({{ risk_eval.technical_risk_category }}) · HNDL {{ '%+0.1f'|format(risk_eval.hndl_risk_points) }} · Alerts {{ '%+0.1f'|format(risk_eval.alert_risk_points) }}
+    </div>
+    <div class="kpi-note">Evaluated {{ risk_eval.assessed_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
+  </div>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">
+      <span>HNDL Prioritization (Mosca X + Y &gt; Z)</span>
+      <span class="badge {{ 'badge-danger' if risk_eval.hndl.threshold_exceeded else 'badge-success' if risk_eval.hndl.has_sufficient_inputs else 'badge-neutral' }}">
+        {{ risk_eval.hndl.priority_tier }}
+      </span>
+    </h2>
+    <div class="kv-list" style="margin-bottom: 12px;">
+      <div class="kv-key">Confidentiality (X)</div>
+      <div class="kv-val">{{ risk_eval.hndl.x_confidentiality_years if risk_eval.hndl.x_confidentiality_years is not none else 'Missing' }}</div>
+      <div class="kv-key">Migration Time (Y)</div>
+      <div class="kv-val">{{ risk_eval.hndl.y_migration_years if risk_eval.hndl.y_migration_years is not none else 'Missing' }}</div>
+      <div class="kv-key">Threat Horizon (Z)</div>
+      <div class="kv-val">{{ risk_eval.hndl.z_quantum_horizon_years if risk_eval.hndl.z_quantum_horizon_years is not none else 'Missing' }} (user assumption)</div>
+      <div class="kv-key">Mosca Calculation</div>
+      <div class="kv-val mono">{{ risk_eval.hndl.arithmetic_display }}</div>
+      <div class="kv-key">Planning Verdict</div>
+      <div class="kv-val"><strong>{{ risk_eval.hndl.verdict }}</strong></div>
+    </div>
+    <p class="help-text">{{ risk_eval.hndl.disclaimer }}</p>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Last Successful Technical Evidence</h2>
+    {% if not evidence_scan %}
+      <div class="empty-state">No successful TLS scan has been recorded yet. Run a live authorized scan to populate technical evidence.</div>
+    {% else %}
+      <div class="kv-list">
+        <div class="kv-key">Scan Reference</div>
+        <div class="kv-val"><a href="{{ url_for('assets.scan_detail', scan_id=evidence_scan.id) }}">#{{ evidence_scan.id }}</a> ({{ evidence_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }})</div>
+        <div class="kv-key">TLS / Symmetric Cipher</div>
+        <div class="kv-val mono">{{ evidence_scan.tls_version or 'Unknown' }} / {{ evidence_scan.cipher_suite or 'Unknown' }} ({{ evidence_scan.cipher_bits or '?' }}-bit)</div>
+        <div class="kv-key">Key-Exchange Probe</div>
+        <div class="kv-val">{{ evidence_scan.hybrid_probe_status }} — <span class="mono">{{ evidence_scan.hybrid_observed_group or 'Not observed' }}</span></div>
+        <div class="kv-key">Cert Public Key &amp; Sig</div>
+        <div class="kv-val mono">{{ evidence_scan.cert_pubkey_type or 'Unknown' }} ({{ evidence_scan.cert_pubkey_bits or '?' }}-bit) · {{ evidence_scan.cert_signature_alg or 'Unknown' }}</div>
+        <div class="kv-key">Trust Separation</div>
+        <div class="kv-val">CA Chain: <strong>{{ 'Verified' if evidence_scan.cert_chain_verified else 'Failed/Unverified' }}</strong> · Hostname/SAN: <strong>{{ 'Verified' if evidence_scan.cert_hostname_verified else 'Failed/Unverified' }}</strong></div>
+        <div class="kv-key">Certificate Expiry</div>
+        <div class="kv-val">{{ evidence_scan.cert_days_until_expiry if evidence_scan.cert_days_until_expiry is not none else 'Unknown' }} day(s)</div>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+    <h2 class="card-title">
+      <span>Explainable Risk Factor Breakdown ({{ risk_eval.methodology_version }})</span>
+      <span class="badge badge-info">{{ risk_eval.methodology_label }}</span>
+    </h2>
+  <p class="help-text" style="margin-top: 0;">{{ risk_eval.formula_explanation }}</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Dimension</th>
+          <th>Factor</th>
+          <th>Contribution</th>
+          <th>Direction</th>
+          <th>Confidence</th>
+          <th>Direct Evidence &amp; Limitations</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in risk_eval.factors %}
+          <tr>
+            <td><strong>{{ f.dimension }}</strong></td>
+            <td>{{ f.factor }}</td>
+            <td class="mono"><strong>{{ '%+0.1f'|format(f.contribution) }}</strong></td>
+            <td>
+              <span class="badge {{ 'badge-danger' if f.contribution > 0 else 'badge-success' if f.contribution < 0 else 'badge-neutral' }}">
+                {{ f.direction }}
+              </span>
+            </td>
+            <td><span class="badge badge-info">{{ f.confidence }}</span></td>
+            <td>
+              <div style="font-size: 0.85rem;">{{ f.evidence }}</div>
+              <div class="help-text">{{ f.limitations }}</div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="help-text" style="margin-top: 10px;">{{ risk_eval.limitations }}</p>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Evidence-Based 8-Stage PQC Migration Roadmap</h2>
+  <p class="help-text" style="margin-top: 0;">Advisory planning guidance only; QuantumAudit never modifies endpoint TLS configurations automatically.</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Stage</th>
+          <th>Status</th>
+          <th>Basis Type</th>
+          <th>Guidance &amp; Evidence Reference</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for st in roadmap %}
+          <tr>
+            <td><strong>{{ st.step_number }}. {{ st.title }}</strong></td>
+            <td>
+              <span class="badge {{ 'badge-success' if st.status == 'Completed (Observed)' else 'badge-danger' if st.status == 'Action Required' else 'badge-info' }}">
+                {{ st.status }}
+              </span>
+            </td>
+            <td><span class="badge badge-neutral">{{ st.basis_type }}</span></td>
+            <td>
+              <div style="font-size: 0.88rem;">{{ st.guidance }}</div>
+              <div class="help-text">Reference: {{ st.evidence_reference }}</div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Recommended Actions</h2>
+    {% if not recommendations %}
+      <div class="empty-state">No pending technical remediation recommendations.</div>
+    {% else %}
+      <table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in recommendations %}
+            <tr>
+              <td><span class="badge {{ 'badge-danger' if rec.priority == 'critical' else 'badge-warning' if rec.priority == 'high' else 'badge-info' }}">{{ rec.priority|title }}</span></td>
+              <td>
+                <strong>{{ rec.title }}</strong>
+                <div style="font-size: 0.85rem;">{{ rec.recommendation }}</div>
+                <div class="help-text">Evidence: {{ rec.evidence_source }}</div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Related Security Alerts ({{ alerts|length }})</h2>
+    {% if not alerts %}
+      <div class="empty-state">No change or expiry alerts associated with this asset.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Alert</th>
+              <th>Status</th>
+              <th>Inspect</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for al in alerts[:8] %}
+              <tr>
+                <td><span class="badge {{ 'badge-danger' if al.severity == 'Critical' else 'badge-warning' if al.severity in ['High', 'Medium'] else 'badge-info' }}">{{ al.severity }}</span></td>
+                <td>{{ al.title }}</td>
+                <td><span class="badge {{ 'badge-success' if al.status == 'Resolved' else 'badge-warning' }}">{{ al.status }}</span></td>
+                <td><a href="{{ url_for('alerts.alert_detail', alert_id=al.id) }}" class="btn btn-secondary btn-sm">Inspect</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">
+    <span>Historical Risk Assessments ({{ history_rows|length }})</span>
+    {% if live_vs_last_snapshot %}
+      <span class="badge badge-info">Live vs Last Snapshot: {{ live_vs_last_snapshot.status }}</span>
+    {% endif %}
+  </h2>
+  {% if not history_rows %}
+    <div class="empty-state">No historical risk snapshots recorded for this asset yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Snapshot</th>
+            <th>Timestamp (UTC)</th>
+            <th>Methodology</th>
+            <th>Scan Ref</th>
+            <th>Risk Score</th>
+            <th>Priority</th>
+            <th>Trend vs Prior</th>
+            <th>Explanation</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in history_rows %}
+            {% set s = row.snapshot %}
+            <tr>
+              <td>#{{ s.id }}</td>
+              <td>{{ s.assessed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>
+                <span class="badge {{ 'badge-info' if s.is_current_methodology else 'badge-warning' }}">
+                  {{ s.methodology_label }}
+                </span>
+                <div class="help-text mono">{{ s.effective_methodology_version }}</div>
+              </td>
+              <td>{% if s.scan_id %}<a href="{{ url_for('assets.scan_detail', scan_id=s.scan_id) }}">#{{ s.scan_id }}</a>{% else %}None{% endif %}</td>
+              <td><strong>{{ s.risk_score }}/100</strong> ({{ s.risk_category }})</td>
+              <td>{{ s.priority_category }} ({{ s.priority_score }})</td>
+              <td>
+                <span class="badge {{ 'badge-danger' if row.comparison.status == 'Increased' else 'badge-success' if row.comparison.status == 'Decreased' else 'badge-neutral' }}">
+                  {{ row.comparison.status }}
+                </span>
+              </td>
+              <td style="font-size: 0.85rem;">{{ row.comparison.explanation }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

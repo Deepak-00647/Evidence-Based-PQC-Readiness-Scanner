@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}QuantumAudit{% endblock %} — PQC Readiness & HNDL Risk Scanner</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a href="{{ url_for('dashboard.index') }}" class="brand">
+        <span class="brand-mark">QA</span>
+        <span>QuantumAudit</span>
+      </a>
+      {% if g.current_user or not config.get('AUTH_ENABLED', True) %}
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="{{ url_for('dashboard.index') }}" class="{% if request.blueprint == 'dashboard' %}active{% endif %}">Dashboard</a>
+        <a href="{{ url_for('assets.list_assets') }}" class="{% if request.endpoint in ['assets.list_assets', 'assets.new_asset', 'assets.edit_asset', 'assets.asset_detail', 'assets.scan_detail', 'assets.compare_asset_scans'] %}active{% endif %}">Assets</a>
+        <a href="{{ url_for('monitoring.index') }}" class="{% if request.blueprint == 'monitoring' %}active{% endif %}">Monitoring</a>
+        <a href="{{ url_for('alerts.list_alerts') }}" class="{% if request.blueprint == 'alerts' %}active{% endif %}">Alerts</a>
+        <a href="{{ url_for('risk.overview') }}" class="{% if request.blueprint == 'risk' %}active{% endif %}">Risk Intelligence</a>
+        <a href="{{ url_for('assets.hndl_calculator') }}" class="{% if request.endpoint == 'assets.hndl_calculator' %}active{% endif %}">HNDL Calculator</a>
+        <a href="{{ url_for('actions.list_actions') }}" class="{% if request.blueprint == 'actions' %}active{% endif %}">Migration Actions</a>
+        <a href="{{ url_for('pcap.index') }}" class="{% if request.blueprint == 'pcap' %}active{% endif %}">PCAP Inspector</a>
+        <a href="{{ url_for('reports.tools_status') }}" class="{% if request.endpoint == 'reports.tools_status' %}active{% endif %}">OpenSSL &amp; Lab Guide</a>
+        <a href="{{ url_for('reports.download_full_report') }}">Export PDF</a>
+        {% if g.current_user and g.current_user.role == 'admin' %}
+          <a href="{{ url_for('auth.manage_users') }}" class="{% if request.endpoint == 'auth.manage_users' %}active{% endif %}">Users</a>
+        {% endif %}
+        {% if g.current_user %}
+          <form method="post" action="{{ url_for('auth.logout') }}" style="display:inline; margin-left: 6px;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-secondary btn-sm" title="Signed in as {{ g.current_user.username }} ({{ g.current_user.role }})">
+              Sign Out ({{ g.current_user.username }} · {{ g.current_user.role }})
+            </button>
+          </form>
+        {% endif %}
+      </nav>
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="auth-strip">
+    <div class="auth-strip-inner">
+      <span><strong>Authorized Testing Only:</strong> Scan only TLS endpoints you own or have explicit written authorization to assess.</span>
+      <span>Academic Prototype — Evidence-based observation; not a security guarantee.</span>
+    </div>
+  </div>
+
+  <main class="container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, msg in messages %}
+          <div class="alert alert-{{ category if category in ['success', 'error', 'warning', 'info'] else 'info' }}" role="status">
+            {{ msg }}
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+  </main>
+
+  <footer class="footer">
+    <span>QuantumAudit — Evidence-Based PQC Readiness &amp; HNDL Risk Scanner (B.Sc. Cyber Security Prototype)</span>
+    <span>No fabricated scan evidence · Conservative confidence reporting</span>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

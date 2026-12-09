@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Initial Admin Setup{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 500px; margin: 32px auto;">
+  <h1 style="margin-top: 0;">Initial Administrator Setup</h1>
+  <p class="help-text">
+    No user accounts exist yet. Create the first local administrator account to protect access to QuantumAudit's scanning and asset inventory controls.
+  </p>
+  <form method="post" action="{{ url_for('auth.setup') }}">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <div class="form-group">
+      <label for="username">Administrator Username *</label>
+      <input type="text" id="username" name="username" required minlength="3" maxlength="40" value="{{ form_data.get('username', '') }}" placeholder="e.g., admin">
+      <span class="help-text">3-40 characters: letters, digits, '.', '_', or '-'.</span>
+    </div>
+    <div class="form-group">
+      <label for="password">Password *</label>
+      <input type="password" id="password" name="password" required minlength="10" maxlength="128">
+      <span class="help-text">Minimum 10 characters, including at least one letter and one digit.</span>
+    </div>
+    <div class="form-group">
+      <label for="confirm_password">Confirm Password *</label>
+      <input type="password" id="confirm_password" name="confirm_password" required minlength="10" maxlength="128">
+    </div>
+    <button type="submit" class="btn btn-primary" style="width: 100%;">Create Administrator Account</button>
+  </form>
+</div>
+{% endblock %}

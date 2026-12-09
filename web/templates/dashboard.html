@@ -1,0 +1,550 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Security &amp; PQC Readiness Dashboard</h1>
+    <p class="page-subtitle">Evidence-based TLS endpoint inventory, HNDL planning priority, and migration tracking.</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('assets.new_asset') }}" class="btn btn-primary">+ Register Authorized Asset</a>
+    <a href="{{ url_for('reports.download_full_report') }}" class="btn btn-secondary">Download PDF Report</a>
+    {% if demo_assets_count == 0 %}
+      <form method="post" action="{{ url_for('dashboard.seed_demo') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary">Load Demo Samples</button>
+      </form>
+    {% else %}
+      <form method="post" action="{{ url_for('dashboard.clear_demo') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-secondary">Clear Demo Samples ({{ demo_assets_count }})</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+{% if demo_assets_count > 0 %}
+  <div class="alert alert-info">
+    <strong>Demo/Sample Data Active:</strong> {{ demo_assets_count }} illustrative asset(s) marked <span class="badge badge-demo">DEMO SAMPLE</span> are loaded for demonstration. They are not live network scans.
+  </div>
+{% endif %}
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Registered Assets</div>
+    <div class="kpi-value">{{ total_assets }}</div>
+    <div class="kpi-note">{{ demo_assets_count }} marked as demo/sample</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Assets Scanned</div>
+    <div class="kpi-value">{{ scanned_count }}</div>
+    <div class="kpi-note">{{ summary_counts.unscanned }} awaiting baseline scan</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Certs Expiring (&le;30d)</div>
+    <div class="kpi-value">{{ expiring_certs|length }}</div>
+    <div class="kpi-note">Includes already-expired peer certificates</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Open Migration Actions</div>
+    <div class="kpi-value">{{ open_actions_count }}</div>
+    <div class="kpi-note">Status: Open, Planned, or In Progress</div>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Cryptographic Risk Intelligence &amp; Migration Prioritization</span>
+    <a href="{{ url_for('risk.overview') }}" class="btn btn-secondary btn-sm">Full Prioritization Matrix</a>
+  </h2>
+  <div class="grid grid-4" style="margin-bottom: 14px;">
+    <div class="kpi-card">
+      <div class="kpi-label">Critical-Risk Assets</div>
+      <div class="kpi-value">{{ critical_risk_assets|length }}</div>
+      <div class="kpi-note">Risk score &ge; 75.0</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">High-Risk Assets</div>
+      <div class="kpi-value">{{ high_risk_assets|length }}</div>
+      <div class="kpi-note">Risk score 55.0 &ndash; 74.9</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">HNDL Distribution (C / H / M / L)</div>
+      <div class="kpi-value" style="font-size: 1.25rem;">
+        {{ hndl_distribution['Critical'] }} / {{ hndl_distribution['High'] }} / {{ hndl_distribution['Medium'] }} / {{ hndl_distribution['Low'] }}
+      </div>
+      <div class="kpi-note">{{ hndl_distribution['Insufficient Data'] }} insufficient HNDL inputs</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Insufficient / Partial Evidence</div>
+      <div class="kpi-value">{{ insufficient_evidence_assets|length }} / {{ incomplete_evidence_assets|length }}</div>
+      <div class="kpi-note">Missing core scan vs incomplete inputs</div>
+    </div>
+  </div>
+
+  {% if not risk_ranked_assets %}
+    <div class="empty-state">Register assets and run live scans to generate explainable risk intelligence rankings.</div>
+  {% else %}
+    <div class="grid grid-2" style="margin-bottom: 14px;">
+      <div>
+        <h3 style="margin-top: 0; font-size: 0.98rem;">Highest-Priority Migration Assets</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Asset</th>
+                <th>Risk Category</th>
+                <th>Migration Priority</th>
+                <th>Inspect</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for prof in risk_ranked_assets[:6] %}
+                {% set r = prof.risk_evaluation %}
+                <tr>
+                  <td>
+                    <a href="{{ url_for('risk.asset_risk_detail', asset_id=prof.asset_id) }}"><strong>{{ prof.asset_name }}</strong></a>
+                    <div class="help-text">{{ prof.main_risk_reasons[0] if prof.main_risk_reasons else prof.readiness_label }}</div>
+                  </td>
+                  <td>
+                    <span class="badge {{ 'badge-danger' if r.risk_category == 'Critical' else 'badge-warning' if r.risk_category in ['High', 'Medium'] else 'badge-success' if r.risk_category == 'Low' else 'badge-neutral' }}">
+                      {{ r.risk_category }} ({{ r.risk_score }})
+                    </span>
+                    {% if r.has_incomplete_evidence %}<div class="help-text">Confidence: {{ r.evidence_confidence }}</div>{% endif %}
+                  </td>
+                  <td>
+                    <strong>{{ prof.priority_category }}</strong>
+                    <div class="help-text">Score: {{ prof.priority_score }}/100</div>
+                  </td>
+                  <td><a href="{{ url_for('risk.asset_risk_detail', asset_id=prof.asset_id) }}" class="btn btn-secondary btn-sm">Details</a></td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h3 style="margin-top: 0; font-size: 0.98rem;">Recent Risk Assessment Changes</h3>
+        {% if not recent_risk_changes %}
+          <div class="empty-state">No historical risk snapshots recorded yet.</div>
+        {% else %}
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Asset</th>
+                  <th>Risk Score</th>
+                  <th>Trend</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in recent_risk_changes[:6] %}
+                  {% set snap = item.snapshot %}
+                  <tr>
+                    <td>
+                      <a href="{{ url_for('risk.asset_risk_detail', asset_id=snap.asset_id) }}"><strong>{{ snap.asset.name }}</strong></a>
+                      <div class="help-text">{{ snap.methodology_label }} ({{ snap.effective_methodology_version }})</div>
+                    </td>
+                    <td>{{ snap.risk_score }}/100 ({{ snap.risk_category }})</td>
+                    <td>
+                      <span class="badge {{ 'badge-danger' if item.comparison.status == 'Increased' else 'badge-success' if item.comparison.status == 'Decreased' else 'badge-neutral' }}">
+                        {{ item.comparison.status }}
+                      </span>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+  <p class="help-text" style="margin-bottom: 0;">PQC Readiness Distribution: {{ summary_counts.hybrid_confirmed }} hybrid · {{ summary_counts.classical_only }} classical · {{ summary_counts.partial_unverified }} partial · {{ summary_counts.scan_failed + summary_counts.unscanned }} failed/unscanned.</p>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Readiness Findings Summary (Latest Scans)</h2>
+    {% if total_assets == 0 %}
+      <div class="empty-state">
+        No authorized TLS endpoints registered yet. <a href="{{ url_for('assets.new_asset') }}">Add an asset</a> or load demo samples to explore.
+      </div>
+    {% else %}
+      <table>
+        <thead>
+          <tr>
+            <th>Observed Posture Category</th>
+            <th>Endpoints</th>
+            <th>Interpretation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="badge badge-success">Hybrid observed for this scan</span></td>
+            <td><strong>{{ summary_counts.hybrid_confirmed }}</strong></td>
+            <td>Confirmed hybrid group on probed handshake (does not imply full org PQC readiness).</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-warning">Classical group negotiated</span></td>
+            <td><strong>{{ summary_counts.classical_only }}</strong></td>
+            <td>Classical key exchange observed; exposed to HNDL if confidentiality exceeds Z.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-info">Partial / Probe Unverified</span></td>
+            <td><strong>{{ summary_counts.partial_unverified }}</strong></td>
+            <td>Baseline TLS observed; hybrid probe was unavailable or inconclusive.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-danger">TLS Scan Failed</span></td>
+            <td><strong>{{ summary_counts.scan_failed }}</strong></td>
+            <td>TLS handshake failed on latest attempt.</td>
+          </tr>
+          <tr>
+            <td><span class="badge badge-neutral">Not Scanned</span></td>
+            <td><strong>{{ summary_counts.unscanned }}</strong></td>
+            <td>No stored scan evidence yet.</td>
+          </tr>
+        </tbody>
+      </table>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">
+      <span>Highest-Priority Assets (HNDL Planning Score)</span>
+      <a href="{{ url_for('assets.hndl_calculator') }}" class="btn btn-secondary btn-sm">Calculator</a>
+    </h2>
+    {% if not prioritized_assets %}
+      <div class="empty-state">Register assets with X, Y, and Z values to rank HNDL planning urgency.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Mosca (X + Y vs Z)</th>
+              <th>Planning Urgency</th>
+              <th>Technical Scan</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in prioritized_assets %}
+              <tr>
+                <td>
+                  <a href="{{ url_for('assets.asset_detail', asset_id=row.asset.id) }}"><strong>{{ row.asset.name }}</strong></a>
+                  {% if row.asset.is_demo_sample %}<span class="badge badge-demo">DEMO</span>{% endif %}
+                  <div class="help-text mono">{{ row.asset.host }}:{{ row.asset.port }}</div>
+                </td>
+                <td>
+                  <span class="badge {{ 'badge-danger' if row.hndl.threshold_exceeded else 'badge-success' }}">
+                    {{ row.hndl.combined_years }}y {{ '>' if row.hndl.threshold_exceeded else '<=' }} {{ row.hndl.z_quantum_horizon_years }}y
+                  </span>
+                </td>
+                <td>
+                  <strong>{{ row.hndl.urgency_score }}/100</strong> ({{ row.hndl.priority_tier }})
+                </td>
+                <td>
+                  {% if row.latest_scan %}
+                    <span class="help-text">{{ row.latest_scan.summary_label }}</span>
+                  {% else %}
+                    <span class="badge badge-neutral">Unscanned</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="help-text" style="margin-top: 10px;">Planning urgency reflects business timeline inputs (X, Y, Z) separately from technical scan telemetry.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Certificates Expiring Soon (&le; 30 Days)</h2>
+    {% if not expiring_certs %}
+      <div class="empty-state">No scanned endpoints have certificates expiring within 30 days.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Subject</th>
+              <th>Days Left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in expiring_certs %}
+              <tr>
+                <td><a href="{{ url_for('assets.asset_detail', asset_id=item.asset.id) }}">{{ item.asset.name }}</a></td>
+                <td class="mono">{{ item.scan.cert_subject or 'N/A' }}</td>
+                <td>
+                  <span class="badge {{ 'badge-danger' if item.scan.cert_days_until_expiry < 0 else 'badge-warning' }}">
+                    {{ item.scan.cert_days_until_expiry }}d
+                  </span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">
+      <span>Open Migration Actions</span>
+      <a href="{{ url_for('actions.list_actions') }}" class="btn btn-secondary btn-sm">Manage All</a>
+    </h2>
+    {% if not open_actions %}
+      <div class="empty-state">No open migration actions tracked. Create actions from scan recommendations.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th>Action</th>
+              <th>Priority</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for act in open_actions %}
+              <tr>
+                <td><a href="{{ url_for('assets.asset_detail', asset_id=act.asset_id) }}">{{ act.asset.name }}</a></td>
+                <td>{{ act.recommendation[:90] }}{% if act.recommendation|length > 90 %}&hellip;{% endif %}</td>
+                <td><span class="badge {{ 'badge-danger' if act.priority == 'critical' else 'badge-warning' if act.priority == 'high' else 'badge-info' }}">{{ act.priority|title }}</span></td>
+                <td><span class="badge badge-neutral">{{ act.status }}</span></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Cryptographic Change &amp; Expiry Alerts</span>
+    <a href="{{ url_for('alerts.list_alerts') }}" class="btn btn-secondary btn-sm">View All Alerts ({{ total_alerts }})</a>
+  </h2>
+  <div class="grid grid-4" style="margin-bottom: 14px;">
+    <div class="kpi-card">
+      <div class="kpi-label">Total / Unread Alerts</div>
+      <div class="kpi-value">{{ total_alerts }} / {{ unread_alerts }}</div>
+      <div class="kpi-note">{{ resolved_alerts }} resolved in history</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Critical (Active)</div>
+      <div class="kpi-value">{{ critical_alerts }}</div>
+      <div class="kpi-note">Downgrades, KEX loss, SAN loss</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">High / Medium (Active)</div>
+      <div class="kpi-value">{{ high_alerts }} / {{ medium_alerts }}</div>
+      <div class="kpi-note">Chain/cipher/expiry alerts</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Informational</div>
+      <div class="kpi-value">{{ informational_alerts }}</div>
+      <div class="kpi-note">Renewals &amp; hybrid confirmations</div>
+    </div>
+  </div>
+  {% if not recent_alerts %}
+    <div class="empty-state">No security alerts generated yet. Alerts appear automatically when consecutive successful scans detect cryptographic changes or certificates approach expiry.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Alert</th>
+            <th>Asset</th>
+            <th>Status</th>
+            <th>Last Seen (UTC)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for al in recent_alerts %}
+            <tr>
+              <td><span class="badge {{ 'badge-danger' if al.severity == 'Critical' else 'badge-warning' if al.severity in ['High', 'Medium'] else 'badge-info' }}">{{ al.severity }}</span></td>
+              <td><a href="{{ url_for('alerts.alert_detail', alert_id=al.id) }}"><strong>{{ al.title }}</strong></a></td>
+              <td><a href="{{ url_for('assets.asset_detail', asset_id=al.asset_id) }}">{{ al.asset.name }}</a></td>
+              <td>
+                <span class="badge {{ 'badge-success' if al.status == 'Resolved' else 'badge-info' if al.status == 'Acknowledged' else 'badge-warning' }}">{{ al.status }}</span>
+                {% if not al.is_read %}<span class="badge badge-danger">Unread</span>{% endif %}
+              </td>
+              <td>{{ al.last_seen_at.strftime('%Y-%m-%d %H:%M') }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Continuous Cryptographic Monitoring</span>
+    <a href="{{ url_for('monitoring.index') }}" class="btn btn-secondary btn-sm">Monitoring &amp; Execution History</a>
+  </h2>
+  <div class="grid grid-4" style="margin-bottom: 14px;">
+    <div class="kpi-card">
+      <div class="kpi-label">Monitored Assets</div>
+      <div class="kpi-value">{{ monitored_assets_count }}</div>
+      <div class="kpi-note">{{ active_schedules_count }} active / {{ paused_schedules_count }} paused</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Active Schedules</div>
+      <div class="kpi-value">{{ active_schedules_count }}</div>
+      <div class="kpi-note">Recurring background checks</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Complete TLS + PQC</div>
+      <div class="kpi-value">{{ successful_executions_count }}</div>
+      <div class="kpi-note">Confirmed TLS &amp; KEX probe</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Partial PQC / Failed</div>
+      <div class="kpi-value">{{ partial_pqc_executions_count }} / {{ failed_executions_count }}</div>
+      <div class="kpi-note">Partial probes vs failed/blocked</div>
+    </div>
+  </div>
+  {% if not monitoring_rows %}
+    <div class="empty-state">No eligible assets available for monitoring. Register an authorized TLS asset to schedule recurring scans.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Monitoring Status</th>
+            <th>Frequency</th>
+            <th>Last Scan</th>
+            <th>Next Scan (UTC)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in monitoring_rows %}
+            {% set a = row.asset %}
+            {% set sched = row.schedule %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.asset_detail', asset_id=a.id) }}"><strong>{{ a.name }}</strong></a>
+                <div class="help-text mono">{{ a.host }}:{{ a.port }}</div>
+              </td>
+              <td>
+                {% if sched %}
+                  <span class="badge {{ 'badge-success' if sched.status == 'Active' else 'badge-warning' if sched.status == 'Paused' else 'badge-neutral' }}">{{ sched.status }}</span>
+                {% else %}
+                  <span class="badge badge-neutral">Not Enabled</span>
+                {% endif %}
+              </td>
+              <td>{{ row.frequency_label }}</td>
+              <td>
+                {% if sched and sched.last_attempted_at %}
+                  {{ sched.last_attempted_at.strftime('%Y-%m-%d %H:%M') }}
+                {% elif row.latest_scan %}
+                  {{ row.latest_scan.scanned_at.strftime('%Y-%m-%d %H:%M') }} (manual)
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td class="mono">
+                {% if sched and sched.next_run_at and sched.status == 'Active' %}
+                  {{ sched.next_run_at.strftime('%Y-%m-%d %H:%M') }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
+              <td>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                  <form method="post" action="{{ url_for('monitoring.configure_asset_schedule', asset_id=a.id) }}" style="display: inline-flex; gap: 4px; align-items: center;">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next_url" value="{{ url_for('dashboard.index') }}">
+                    <select name="interval_minutes" aria-label="Frequency" style="width: auto; font-size: 0.78rem; padding: 3px 6px;">
+                      {% for mins, label in preset_intervals %}
+                        <option value="{{ mins }}" {% if sched and sched.interval_minutes == mins %}selected{% elif not sched and mins == 1440 %}selected{% endif %}>{{ label }}</option>
+                      {% endfor %}
+                    </select>
+                    <button type="submit" class="btn btn-primary btn-sm">{{ 'Update' if sched and sched.status == 'Active' else 'Enable' }}</button>
+                  </form>
+                  {% if sched and sched.status == 'Active' %}
+                    <form method="post" action="{{ url_for('monitoring.pause_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('dashboard.index') }}">
+                      <button type="submit" class="btn btn-secondary btn-sm">Pause</button>
+                    </form>
+                    <form method="post" action="{{ url_for('monitoring.disable_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('dashboard.index') }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Disable</button>
+                    </form>
+                  {% elif sched and sched.status == 'Paused' %}
+                    <form method="post" action="{{ url_for('monitoring.resume_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('dashboard.index') }}">
+                      <button type="submit" class="btn btn-primary btn-sm">Resume</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="{{ url_for('assets.trigger_scan', asset_id=a.id) }}" data-scan-form>
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="confirm_authorized" value="yes">
+                    <input type="hidden" name="run_hybrid_probe" value="yes">
+                    <button type="submit" class="btn btn-secondary btn-sm">Scan Now</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">Recent Scan Activity</h2>
+  {% if not recent_scans %}
+    <div class="empty-state">No scans executed yet. Open an asset and run a live TLS inspection.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Scan</th>
+            <th>Asset</th>
+            <th>Timestamp (UTC)</th>
+            <th>TLS / Cipher</th>
+            <th>Hybrid Probe</th>
+            <th>Completeness</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in recent_scans %}
+            <tr>
+              <td><a href="{{ url_for('assets.scan_detail', scan_id=s.id) }}">#{{ s.id }}</a></td>
+              <td>
+                <a href="{{ url_for('assets.asset_detail', asset_id=s.asset_id) }}">{{ s.asset.name }}</a>
+                {% if s.is_demo_sample %}<span class="badge badge-demo">DEMO</span>{% endif %}
+              </td>
+              <td>{{ s.scanned_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td class="mono">{{ s.tls_version or 'Failed' }} / {{ s.cipher_suite or 'N/A' }}</td>
+              <td>{{ s.hybrid_probe_status }}</td>
+              <td><span class="badge badge-info">{{ s.overall_completeness }}</span></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

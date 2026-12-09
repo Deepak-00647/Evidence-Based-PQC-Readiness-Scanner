@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Authorized Assets{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Authorized TLS Endpoint Inventory</h1>
+    <p class="page-subtitle">Manage endpoints you are authorized to assess, with separate HNDL assumptions and observed scan results.</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('assets.new_asset') }}" class="btn btn-primary">+ New Asset</a>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom: 18px;">
+  <form method="get" action="{{ url_for('assets.list_assets') }}" class="form-grid" style="align-items: end;">
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="environment">Filter by Environment</label>
+      <select id="environment" name="environment">
+        <option value="">All Environments</option>
+        {% for env in environments %}
+          <option value="{{ env }}" {% if env_filter == env %}selected{% endif %}>{{ env|title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="sensitivity">Filter by Data Sensitivity</label>
+      <select id="sensitivity" name="sensitivity">
+        <option value="">All Sensitivities</option>
+        {% for s in sensitivities %}
+          <option value="{{ s }}" {% if sens_filter == s %}selected{% endif %}>{{ s|title }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div style="display: flex; gap: 8px;">
+      <button type="submit" class="btn btn-secondary">Apply Filters</button>
+      <a href="{{ url_for('assets.list_assets') }}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  {% if not rows %}
+    <div class="empty-state">
+      No matching authorized assets found. <a href="{{ url_for('assets.new_asset') }}">Register your first TLS endpoint</a>.
+    </div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Endpoint</th>
+            <th>Env / Sensitivity</th>
+            <th>HNDL (X+Y vs Z)</th>
+            <th>Latest Scan Evidence</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            {% set a = row.asset %}
+            {% set h = row.hndl %}
+            {% set s = row.latest_scan %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.asset_detail', asset_id=a.id) }}"><strong>{{ a.name }}</strong></a>
+                {% if a.is_demo_sample %}<span class="badge badge-demo">DEMO SAMPLE</span>{% endif %}
+                <div class="help-text">Owner: {{ a.owner }}</div>
+              </td>
+              <td class="mono">{{ a.host }}:{{ a.port }}</td>
+              <td>
+                <span class="badge badge-neutral">{{ a.environment|title }}</span>
+                <span class="badge badge-info">{{ a.data_sensitivity|title }}</span>
+              </td>
+              <td>
+                <span class="badge {{ 'badge-danger' if h.threshold_exceeded else 'badge-success' }}">
+                  {{ h.combined_years }}y {{ '>' if h.threshold_exceeded else '<=' }} {{ h.z_quantum_horizon_years }}y
+                </span>
+                <div class="help-text">Urgency: {{ h.urgency_score }}/100 ({{ h.priority_tier }})</div>
+              </td>
+              <td>
+                {% if s %}
+                  <div>{{ s.summary_label }}</div>
+                  <div class="help-text">{{ s.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }}</div>
+                {% else %}
+                  <span class="badge badge-neutral">Not scanned</span>
+                {% endif %}
+              </td>
+              <td>
+                <div style="display: flex; gap: 6px;">
+                  <a href="{{ url_for('assets.asset_detail', asset_id=a.id) }}" class="btn btn-secondary btn-sm">Inspect</a>
+                  <a href="{{ url_for('assets.edit_asset', asset_id=a.id) }}" class="btn btn-secondary btn-sm">Edit</a>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

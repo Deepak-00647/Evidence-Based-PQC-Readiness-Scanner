@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}OpenSSL &amp; Lab Guide{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>OpenSSL Hybrid Probe Status &amp; Local Lab Guide</h1>
+    <p class="page-subtitle">Diagnostics for optional PQ-capable OpenSSL CLI integration and controlled local testing.</p>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Detected OpenSSL CLI Configuration</h2>
+    <div class="kv-list">
+      <div class="kv-key">QUANTUM_AUDIT_OPENSSL_BIN</div>
+      <div class="kv-val mono">{{ configured_env or '(not set — auto-detecting)' }}</div>
+      <div class="kv-key">Resolved Executable</div>
+      <div class="kv-val mono">{{ resolved_bin or 'None found' }}</div>
+      <div class="kv-key">Detected Version</div>
+      <div class="kv-val mono">{{ caps.version or 'Unavailable' }}</div>
+      <div class="kv-key">Target Hybrid Group</div>
+      <div class="kv-val mono">{{ caps.target_group }}</div>
+      <div class="kv-key">Group Support</div>
+      <div class="kv-val">
+        <span class="badge {{ 'badge-success' if caps.supports_target_group else 'badge-warning' }}">
+          {{ 'Supported' if caps.supports_target_group else 'Unavailable' }}
+        </span>
+      </div>
+      <div class="kv-key">Diagnostic Reason</div>
+      <div class="kv-val">{{ caps.reason }}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Configuring an OpenSSL Binary Path</h2>
+    <p class="help-text" style="margin-top: 0;">
+      Python's built-in <span class="mono">ssl</span> module works everywhere for TLS protocol, cipher, and certificate inspection, even without OpenSSL CLI. To enable the optional <span class="mono">X25519MLKEM768</span> probe, install OpenSSL 3.5+ (e.g., Git for Windows OpenSSL 3.5+, Homebrew <span class="mono">openssl@3</span>, or Linux distro OpenSSL 3.5+) and set <span class="mono">QUANTUM_AUDIT_OPENSSL_BIN</span> in <span class="mono">.env</span>:
+    </p>
+    <pre class="code-block"># Windows PowerShell example:
+$env:QUANTUM_AUDIT_OPENSSL_BIN="C:\Program Files\Git\usr\bin\openssl.exe"
+
+# Linux / macOS example:
+export QUANTUM_AUDIT_OPENSSL_BIN=/usr/bin/openssl
+
+# Disable hybrid probe explicitly (tests Probe unavailable fallback):
+$env:QUANTUM_AUDIT_OPENSSL_BIN="disabled"</pre>
+  </div>
+</section>
+
+<div class="card">
+  <h2 class="card-title">Controlled Local Lab Test Server Setup</h2>
+  <p class="help-text" style="margin-top: 0;">
+    Run a local self-signed TLS server on <span class="mono">127.0.0.1:8443</span> that you control, then register <span class="mono">127.0.0.1</span> port <span class="mono">8443</span> in QuantumAudit.
+  </p>
+  <div class="grid grid-2">
+    <div>
+      <strong>1. Classical TLS Demo Path (Python stdlib — no extra software)</strong>
+      <pre class="code-block"># Generate temporary self-signed cert for localhost lab testing
+openssl req -x509 -newkey rsa:2048 -keyout lab_key.pem -out lab_cert.pem -days 30 -nodes -subj "/CN=127.0.0.1"
+
+# Start Python classical TLS 1.3/1.2 server
+python -c "import http.server, ssl; httpd=http.server.HTTPServer(('127.0.0.1', 8443), http.server.SimpleHTTPRequestHandler); ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); ctx.load_cert_chain('lab_cert.pem','lab_key.pem'); httpd.socket=ctx.wrap_socket(httpd.socket, server_side=True); httpd.serve_forever()"</pre>
+    </div>
+    <div>
+      <strong>2. Optional Hybrid TLS 1.3 Demo Path (OpenSSL 3.5+ s_server)</strong>
+      <pre class="code-block"># Start local OpenSSL s_server advertising X25519MLKEM768
+openssl s_server -accept 127.0.0.1:8444 -cert lab_cert.pem -key lab_key.pem -tls1_3 -groups X25519MLKEM768:X25519 -www</pre>
+    </div>
+  </div>
+</div>
+{% endblock %}

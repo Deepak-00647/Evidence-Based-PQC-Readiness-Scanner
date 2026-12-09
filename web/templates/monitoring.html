@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% block title %}Continuous Monitoring{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Continuous Cryptographic Monitoring</h1>
+    <p class="page-subtitle">Schedule recurring TLS and hybrid PQC inspections using QuantumAudit's live scanner and target policy.</p>
+  </div>
+  <div class="header-actions">
+    <span class="badge {{ 'badge-success' if scheduler_running else 'badge-warning' }}">
+      Scheduler: {{ 'Running (poll ' ~ poll_seconds ~ 's)' if scheduler_running else ('Disabled' if not scheduler_enabled else 'Idle / Standby') }}
+    </span>
+  </div>
+</div>
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Monitored Assets</div>
+    <div class="kpi-value">{{ monitored_assets_count }}</div>
+    <div class="kpi-note">Active or Paused schedules</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Active / Paused</div>
+    <div class="kpi-value">{{ active_schedules_count }} / {{ paused_schedules_count }}</div>
+    <div class="kpi-note">Demo fixtures excluded from scheduling</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Complete TLS + PQC Runs</div>
+    <div class="kpi-value">{{ successful_executions_count }}</div>
+    <div class="kpi-note">Confirmed hybrid or classical KEX</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Partial PQC / Failed</div>
+    <div class="kpi-value">{{ partial_pqc_executions_count }} / {{ failed_executions_count }}</div>
+    <div class="kpi-note">Inconclusive/unavail PQC vs failed</div>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Asset Monitoring Controls</h2>
+  <p class="help-text" style="margin-top: 0;">
+    Allowed interval range: {{ min_interval }} to {{ max_interval }} minutes. Scheduled runs enforce DNS pinning, target policy, and non-overlapping per-asset locks.
+  </p>
+  {% if not monitoring_rows %}
+    <div class="empty-state">
+      No eligible authorized assets registered yet. <a href="{{ url_for('assets.new_asset') }}">Register an authorized TLS endpoint</a> to enable monitoring.
+    </div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Monitoring Status</th>
+            <th>Frequency</th>
+            <th>Last Scan</th>
+            <th>Next Scan (UTC)</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in monitoring_rows %}
+            {% set a = row.asset %}
+            {% set sched = row.schedule %}
+            <tr>
+              <td>
+                <a href="{{ url_for('assets.asset_detail', asset_id=a.id) }}"><strong>{{ a.name }}</strong></a>
+                <div class="help-text mono">{{ a.host }}:{{ a.port }}</div>
+              </td>
+              <td>
+                {% if sched %}
+                  <span class="badge {{ 'badge-success' if sched.status == 'Active' else 'badge-warning' if sched.status == 'Paused' else 'badge-neutral' }}">
+                    {{ sched.status }}
+                  </span>
+                  {% if sched.last_status %}
+                    <div class="help-text">Last run: {{ sched.last_status }}</div>
+                  {% endif %}
+                {% else %}
+                  <span class="badge badge-neutral">Not Enabled</span>
+                {% endif %}
+              </td>
+              <td>{{ row.frequency_label }}</td>
+              <td>
+                {% if sched and sched.last_attempted_at %}
+                  <div>Attempted: {{ sched.last_attempted_at.strftime('%Y-%m-%d %H:%M') }}</div>
+                {% elif row.latest_scan %}
+                  <div>Manual: {{ row.latest_scan.scanned_at.strftime('%Y-%m-%d %H:%M') }}</div>
+                {% else %}
+                  <span class="help-text">None yet</span>
+                {% endif %}
+                {% if sched and sched.last_success_at %}
+                  <div class="help-text">Last success: {{ sched.last_success_at.strftime('%Y-%m-%d %H:%M') }}</div>
+                {% endif %}
+              </td>
+              <td>
+                {% if sched and sched.next_run_at and sched.status == 'Active' %}
+                  <span class="mono">{{ sched.next_run_at.strftime('%Y-%m-%d %H:%M') }}</span>
+                {% else %}
+                  <span class="help-text">—</span>
+                {% endif %}
+              </td>
+              <td style="min-width: 300px;">
+                <form method="post" action="{{ url_for('monitoring.configure_asset_schedule', asset_id=a.id) }}" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px;">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="next_url" value="{{ url_for('monitoring.index') }}">
+                  <select name="interval_minutes" aria-label="Frequency" style="width: auto; font-size: 0.82rem; padding: 4px 8px;">
+                    {% for mins, label in preset_intervals %}
+                      <option value="{{ mins }}" {% if sched and sched.interval_minutes == mins %}selected{% elif not sched and mins == 1440 %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                  <label style="font-size: 0.78rem; font-weight: 500; display: inline-flex; align-items: center; gap: 4px;">
+                    <input type="checkbox" name="run_immediately" value="yes" style="width: auto;"> Due now
+                  </label>
+                  <button type="submit" class="btn btn-primary btn-sm">
+                    {{ 'Save Frequency' if sched and sched.status == 'Active' else 'Enable' }}
+                  </button>
+                </form>
+
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  {% if sched and sched.status == 'Active' %}
+                    <form method="post" action="{{ url_for('monitoring.pause_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('monitoring.index') }}">
+                      <button type="submit" class="btn btn-secondary btn-sm">Pause</button>
+                    </form>
+                    <form method="post" action="{{ url_for('monitoring.disable_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('monitoring.index') }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Disable</button>
+                    </form>
+                  {% elif sched and sched.status == 'Paused' %}
+                    <form method="post" action="{{ url_for('monitoring.resume_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('monitoring.index') }}">
+                      <button type="submit" class="btn btn-primary btn-sm">Resume</button>
+                    </form>
+                    <form method="post" action="{{ url_for('monitoring.disable_asset_schedule', asset_id=a.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="next_url" value="{{ url_for('monitoring.index') }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Disable</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="{{ url_for('assets.trigger_scan', asset_id=a.id) }}" data-scan-form>
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="confirm_authorized" value="yes">
+                    <input type="hidden" name="run_hybrid_probe" value="yes">
+                    <button type="submit" class="btn btn-secondary btn-sm">Manual Scan</button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">Scheduled Execution History</h2>
+  {% if not executions %}
+    <div class="empty-state">No scheduled monitoring executions recorded yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>Execution Time (UTC)</th>
+            <th>Status</th>
+            <th>Associated Scan</th>
+            <th>Duration</th>
+            <th>Error / Diagnostic Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ex in executions %}
+            <tr>
+              <td><a href="{{ url_for('assets.asset_detail', asset_id=ex.asset_id) }}">{{ ex.asset.name }}</a></td>
+              <td>{{ ex.started_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+              <td>
+                <span class="badge {{ 'badge-success' if ex.status == 'Successful scan' else 'badge-info' if ex.status in ['Probe unavailable', 'Inconclusive PQC result'] else 'badge-danger' }}">
+                  {{ ex.status }}
+                </span>
+              </td>
+              <td>
+                {% if ex.scan_id %}
+                  <a href="{{ url_for('assets.scan_detail', scan_id=ex.scan_id) }}">Scan #{{ ex.scan_id }}</a>
+                {% else %}
+                  <span class="help-text">None</span>
+                {% endif %}
+              </td>
+              <td>{% if ex.duration_ms is not none %}{{ ex.duration_ms }} ms{% else %}—{% endif %}</td>
+              <td class="help-text">{{ ex.error_details or '—' }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

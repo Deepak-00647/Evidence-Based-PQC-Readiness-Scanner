@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}User &amp; Role Management{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>User &amp; Role Management</h1>
+    <p class="page-subtitle">Control access across Administrator, Security Analyst, and Read-Only Viewer roles.</p>
+  </div>
+</div>
+
+<section class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title">Create User Account</h2>
+    <form method="post" action="{{ url_for('auth.manage_users') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="username">Username *</label>
+        <input type="text" id="username" name="username" required minlength="3" maxlength="40" placeholder="e.g., analyst1">
+      </div>
+      <div class="form-group">
+        <label for="password">Password *</label>
+        <input type="password" id="password" name="password" required minlength="10" maxlength="128">
+        <span class="help-text">Minimum 10 characters with at least one letter and one digit.</span>
+      </div>
+      <div class="form-group">
+        <label for="role">Role *</label>
+        <select id="role" name="role" required>
+          {% for r in roles %}
+            <option value="{{ r }}" {% if r == 'analyst' %}selected{% endif %}>{{ r|title }}</option>
+          {% endfor %}
+        </select>
+        <span class="help-text">
+          <strong>Admin:</strong> Full access + user management ·
+          <strong>Analyst:</strong> Manage assets, run scans, inspect PCAPs, update actions ·
+          <strong>Viewer:</strong> Read-only dashboard, findings, and PDF export.
+        </span>
+      </div>
+      <button type="submit" class="btn btn-primary">Create Account</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Registered Accounts ({{ users|length }})</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Role</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+            <tr>
+              <td class="mono"><strong>{{ u.username }}</strong></td>
+              <td><span class="badge badge-info">{{ u.role|title }}</span></td>
+              <td>
+                <span class="badge {{ 'badge-success' if u.is_active else 'badge-danger' }}">
+                  {{ 'Active' if u.is_active else 'Disabled' }}
+                </span>
+              </td>
+              <td>
+                {% if g.current_user and u.id == g.current_user.id %}
+                  <span class="help-text">Current session</span>
+                {% else %}
+                  <form method="post" action="{{ url_for('auth.toggle_user', user_id=u.id) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-secondary btn-sm">
+                      {{ 'Disable' if u.is_active else 'Enable' }}
+                    </button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}

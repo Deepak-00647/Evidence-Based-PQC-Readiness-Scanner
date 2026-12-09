@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}HNDL Planning Calculator{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Mosca's HNDL Planning Calculator (X + Y &gt; Z)</h1>
+    <p class="page-subtitle">Evaluate Harvest-Now, Decrypt-Later scheduling urgency separately from technical TLS scan evidence.</p>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Interactive Mosca Parameter Calculator</h2>
+    <form method="post" action="{{ url_for('assets.hndl_calculator') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="x_years">X: Data Confidentiality Lifetime (years)</label>
+          <input type="number" step="0.1" min="0" max="100" id="x_years" name="x_years" data-hndl-x required value="{{ values.x_years }}">
+        </div>
+        <div class="form-group">
+          <label for="y_years">Y: Estimated Migration Time (years)</label>
+          <input type="number" step="0.1" min="0" max="100" id="y_years" name="y_years" data-hndl-y required value="{{ values.y_years }}">
+        </div>
+        <div class="form-group">
+          <label for="z_years">Z: Assumed Quantum Threat Horizon (years)</label>
+          <input type="number" step="0.1" min="0.1" max="100" id="z_years" name="z_years" data-hndl-z required value="{{ values.z_years }}">
+        </div>
+        <div class="form-group">
+          <label for="data_sensitivity">Data Sensitivity</label>
+          <select id="data_sensitivity" name="data_sensitivity">
+            {% for s in sensitivities %}
+              <option value="{{ s }}" {% if values.data_sensitivity == s %}selected{% endif %}>{{ s|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="environment">Environment</label>
+          <select id="environment" name="environment">
+            {% for env in environments %}
+              <option value="{{ env }}" {% if values.environment == env %}selected{% endif %}>{{ env|title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+      <div class="alert alert-info" data-hndl-preview></div>
+      <button type="submit" class="btn btn-primary">Compute Planning Assessment</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Calculation Output &amp; Transparent Formula</h2>
+    {% if result %}
+      <div class="alert {{ 'alert-warning' if result.threshold_exceeded else 'alert-success' }}">
+        <strong>{{ result.verdict }}</strong>
+        <div class="mono" style="margin-top: 4px;">{{ result.arithmetic_display }}</div>
+      </div>
+      <div class="kv-list" style="margin-bottom: 12px;">
+        <div class="kv-key">Timeline Pressure</div>
+        <div class="kv-val">{{ result.timeline_points }} / 60 pts</div>
+        <div class="kv-key">Data Sensitivity Weight</div>
+        <div class="kv-val">{{ result.sensitivity_points }} / 25 pts</div>
+        <div class="kv-key">Environment Weight</div>
+        <div class="kv-val">{{ result.environment_points }} / 15 pts</div>
+        <div class="kv-key">Planning Urgency Score</div>
+        <div class="kv-val"><strong>{{ result.urgency_score }} / 100 ({{ result.priority_tier }})</strong></div>
+      </div>
+    {% endif %}
+    <div style="background: var(--bg-subtle); border: 1px solid var(--border); padding: 12px; border-radius: 8px; font-size: 0.85rem;">
+      <div><strong>Exact Urgency Formula:</strong> {{ formula_explanation }}</div>
+      <div style="margin-top: 8px;"><strong>Assumption Notice:</strong> {{ disclaimer }}</div>
+    </div>
+  </div>
+</section>
+
+<div class="card">
+  <h2 class="card-title">Registered Assets HNDL Comparison</h2>
+  {% if not asset_summaries %}
+    <div class="empty-state">No registered assets yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Asset</th>
+            <th>X (Conf.)</th>
+            <th>Y (Migr.)</th>
+            <th>Z (Assumed)</th>
+            <th>Arithmetic</th>
+            <th>Verdict</th>
+            <th>Urgency Score</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in asset_summaries %}
+            <tr>
+              <td><a href="{{ url_for('assets.asset_detail', asset_id=row.asset.id) }}">{{ row.asset.name }}</a></td>
+              <td>{{ row.hndl.x_confidentiality_years }}y</td>
+              <td>{{ row.hndl.y_migration_years }}y</td>
+              <td>{{ row.hndl.z_quantum_horizon_years }}y</td>
+              <td class="mono">{{ row.hndl.arithmetic_display }}</td>
+              <td>
+                <span class="badge {{ 'badge-danger' if row.hndl.threshold_exceeded else 'badge-success' }}">
+                  {{ row.hndl.verdict }}
+                </span>
+              </td>
+              <td><strong>{{ row.hndl.urgency_score }}/100</strong> ({{ row.hndl.priority_tier }})</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

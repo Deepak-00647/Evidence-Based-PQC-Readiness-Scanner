@@ -1,0 +1,306 @@
+{% extends "base.html" %}
+{% block title %}{{ asset.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>
+      {{ asset.name }}
+      {% if asset.is_demo_sample %}<span class="badge badge-demo">DEMO SAMPLE</span>{% endif %}
+    </h1>
+    <p class="page-subtitle mono">{{ asset.host }}:{{ asset.port }} · {{ asset.environment|title }} · Owner: {{ asset.owner }}</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('risk.asset_risk_detail', asset_id=asset.id) }}" class="btn btn-primary">Risk Intelligence &amp; Roadmap</a>
+    <a href="{{ url_for('reports.download_asset_report', asset_id=asset.id) }}" class="btn btn-secondary">Export Endpoint PDF</a>
+    <a href="{{ url_for('assets.edit_asset', asset_id=asset.id) }}" class="btn btn-secondary">Edit Asset</a>
+    <form method="post" action="{{ url_for('assets.delete_asset', asset_id=asset.id) }}" data-confirm="Delete this asset and all its stored scans and migration actions?">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-danger">Delete</button>
+    </form>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Live TLS &amp; Hybrid PQC Scan</h2>
+    <p class="help-text" style="margin-top: 0;">
+      Connects via Python <span class="mono">ssl/socket</span> for TLS/certificate observation and optionally runs the OpenSSL CLI probe for <span class="mono">X25519MLKEM768</span>.
+    </p>
+    <div class="alert {{ 'alert-success' if openssl_caps.supports_target_group else 'alert-info' }}">
+      <strong>OpenSSL Hybrid Probe Status:</strong> {{ openssl_caps.reason }}
+    </div>
+    <form method="post" action="{{ url_for('assets.trigger_scan', asset_id=asset.id) }}" data-scan-form>
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px; font-weight: 500;">
+          <input type="checkbox" name="confirm_authorized" value="yes" required style="width: auto;">
+          I confirm I own or have explicit authorization to scan <span class="mono">{{ asset.host }}:{{ asset.port }}</span>.
+        </label>
+      </div>
+      <div class="form-group">
+        <label style="display: flex; align-items: center; gap: 8px; font-weight: 500;">
+          <input type="checkbox" name="run_hybrid_probe" value="yes" checked style="width: auto;">
+          Run optional OpenSSL hybrid group probe (X25519MLKEM768) when available
+        </label>
+      </div>
+      <button type="submit" class="btn btn-primary">Run Live TLS Scan</button>
+    </form>
+    {% if asset.notes %}
+      <div style="margin-top: 14px;">
+        <div class="kv-key">Notes</div>
+        <div class="kv-val">{{ asset.notes }}</div>
+      </div>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">
+      <span>HNDL Planning Assessment (Mosca X + Y &gt; Z)</span>
+      <span class="badge {{ 'badge-danger' if hndl.threshold_exceeded else 'badge-success' }}">
+        {{ hndl.priority_tier }} ({{ hndl.urgency_score }}/100)
+      </span>
+    </h2>
+    <div class="kv-list" style="margin-bottom: 12px;">
+      <div class="kv-key">Confidentiality (X)</div>
+      <div class="kv-val">{{ hndl.x_confidentiality_years }} years</div>
+      <div class="kv-key">Migration Time (Y)</div>
+      <div class="kv-val">{{ hndl.y_migration_years }} years</div>
+      <div class="kv-key">Assumed Horizon (Z)</div>
+      <div class="kv-val">{{ hndl.z_quantum_horizon_years }} years (user assumption)</div>
+      <div class="kv-key">Arithmetic</div>
+      <div class="kv-val mono">{{ hndl.arithmetic_display }}</div>
+      <div class="kv-key">Planning Verdict</div>
+      <div class="kv-val"><strong>{{ hndl.verdict }}</strong></div>
+      <div class="kv-key">Urgency Breakdown</div>
+      <div class="kv-val">
+        Timeline: {{ hndl.timeline_points }}/60 + Sensitivity ({{ asset.data_sensitivity }}): {{ hndl.sensitivity_points }}/25 + Env ({{ asset.environment }}): {{ hndl.environment_points }}/15 = <strong>{{ hndl.urgency_score }}/100</strong>
+      </div>
+    </div>
+    <div class="help-text">{{ hndl.disclaimer }}</div>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Continuous Monitoring Schedule</span>
+    {% if schedule %}
+      <span class="badge {{ 'badge-success' if schedule.status == 'Active' else 'badge-warning' if schedule.status == 'Paused' else 'badge-neutral' }}">{{ schedule.status }}</span>
+    {% else %}
+      <span class="badge badge-neutral">Not Enabled</span>
+    {% endif %}
+  </h2>
+  {% if asset.is_demo_sample %}
+    <div class="alert alert-info" style="margin-bottom: 0;">Monitoring cannot be enabled for <span class="badge badge-demo">DEMO SAMPLE</span> fixture assets.</div>
+  {% else %}
+    <div class="grid grid-2">
+      <div>
+        <div class="kv-list" style="margin-bottom: 12px;">
+          <div class="kv-key">Frequency</div>
+          <div class="kv-val">{{ schedule_frequency }}</div>
+          <div class="kv-key">Last Attempted (UTC)</div>
+          <div class="kv-val">{{ schedule.last_attempted_at.strftime('%Y-%m-%d %H:%M') if schedule and schedule.last_attempted_at else 'Never' }}</div>
+          <div class="kv-key">Last Successful (UTC)</div>
+          <div class="kv-val">{{ schedule.last_success_at.strftime('%Y-%m-%d %H:%M') if schedule and schedule.last_success_at else 'Never' }}</div>
+          <div class="kv-key">Next Scheduled (UTC)</div>
+          <div class="kv-val mono">{{ schedule.next_run_at.strftime('%Y-%m-%d %H:%M') if schedule and schedule.next_run_at and schedule.status == 'Active' else 'Not scheduled' }}</div>
+          <div class="kv-key">Last Run Status</div>
+          <div class="kv-val">{{ schedule.last_status or 'N/A' }}</div>
+        </div>
+        <form method="post" action="{{ url_for('monitoring.configure_asset_schedule', asset_id=asset.id) }}" class="form-grid" style="align-items: end;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="next_url" value="{{ url_for('assets.asset_detail', asset_id=asset.id) }}">
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="interval_minutes">Scan Frequency</label>
+            <select id="interval_minutes" name="interval_minutes">
+              {% for mins, label in preset_intervals %}
+                <option value="{{ mins }}" {% if schedule and schedule.interval_minutes == mins %}selected{% elif not schedule and mins == 1440 %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group" style="margin-bottom: 0;">
+            <label for="next_run_at">Next Run UTC (optional)</label>
+            <input type="text" id="next_run_at" name="next_run_at" placeholder="YYYY-MM-DDTHH:MM">
+          </div>
+          <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+            <button type="submit" class="btn btn-primary btn-sm">{{ 'Update Schedule' if schedule and schedule.status == 'Active' else 'Enable Monitoring' }}</button>
+          </div>
+        </form>
+        {% if schedule %}
+          <div style="display: flex; gap: 8px; margin-top: 10px;">
+            {% if schedule.status == 'Active' %}
+              <form method="post" action="{{ url_for('monitoring.pause_asset_schedule', asset_id=asset.id) }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next_url" value="{{ url_for('assets.asset_detail', asset_id=asset.id) }}">
+                <button type="submit" class="btn btn-secondary btn-sm">Pause</button>
+              </form>
+            {% elif schedule.status == 'Paused' %}
+              <form method="post" action="{{ url_for('monitoring.resume_asset_schedule', asset_id=asset.id) }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next_url" value="{{ url_for('assets.asset_detail', asset_id=asset.id) }}">
+                <button type="submit" class="btn btn-primary btn-sm">Resume</button>
+              </form>
+            {% endif %}
+            {% if schedule.status != 'Disabled' %}
+              <form method="post" action="{{ url_for('monitoring.disable_asset_schedule', asset_id=asset.id) }}">
+                <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="next_url" value="{{ url_for('assets.asset_detail', asset_id=asset.id) }}">
+                <button type="submit" class="btn btn-danger btn-sm">Disable</button>
+              </form>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
+      <div>
+        <strong>Recent Monitoring Executions</strong>
+        {% if not recent_executions %}
+          <div class="empty-state" style="margin-top: 8px;">No scheduled executions recorded for this asset yet.</div>
+        {% else %}
+          <div class="table-wrap" style="margin-top: 8px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time (UTC)</th>
+                  <th>Status</th>
+                  <th>Scan</th>
+                  <th>Duration</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for ex in recent_executions %}
+                  <tr>
+                    <td>{{ ex.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ ex.status }}</td>
+                    <td>{% if ex.scan_id %}<a href="{{ url_for('assets.scan_detail', scan_id=ex.scan_id) }}">#{{ ex.scan_id }}</a>{% else %}—{% endif %}</td>
+                    <td>{% if ex.duration_ms is not none %}{{ ex.duration_ms }}ms{% else %}—{% endif %}</td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Scan History ({{ asset.scans|length }})</span>
+    {% if asset.scans|length >= 2 %}
+      <form method="get" action="{{ url_for('assets.compare_asset_scans', asset_id=asset.id) }}" style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+        <select name="baseline_id" style="width: auto; font-size: 0.82rem; padding: 4px 8px;">
+          {% for s in asset.scans %}
+            <option value="{{ s.id }}" {% if loop.index == 2 %}selected{% endif %}>Baseline #{{ s.id }} ({{ s.scanned_at.strftime('%Y-%m-%d %H:%M') }})</option>
+          {% endfor %}
+        </select>
+        <span>&rarr;</span>
+        <select name="target_id" style="width: auto; font-size: 0.82rem; padding: 4px 8px;">
+          {% for s in asset.scans %}
+            <option value="{{ s.id }}" {% if loop.index == 1 %}selected{% endif %}>Target #{{ s.id }} ({{ s.scanned_at.strftime('%Y-%m-%d %H:%M') }})</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-secondary btn-sm">Compare Scans</button>
+      </form>
+    {% endif %}
+  </h2>
+
+  {% if not asset.scans %}
+    <div class="empty-state">No scans recorded for this endpoint yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Scan</th>
+            <th>Timestamp (UTC)</th>
+            <th>TLS / Cipher</th>
+            <th>Hybrid Probe</th>
+            <th>Cert Expiry</th>
+            <th>Completeness</th>
+            <th>Details</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for s in asset.scans %}
+            <tr>
+              <td>#{{ s.id }} {% if s.is_demo_sample %}<span class="badge badge-demo">DEMO</span>{% endif %}</td>
+              <td>{{ s.scanned_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+              <td class="mono">{{ s.tls_version or 'Failed' }} / {{ s.cipher_suite or 'N/A' }}</td>
+              <td>{{ s.hybrid_probe_status }}{% if s.hybrid_observed_group %} ({{ s.hybrid_observed_group }}){% endif %}</td>
+              <td>{% if s.cert_days_until_expiry is not none %}{{ s.cert_days_until_expiry }}d{% else %}N/A{% endif %}</td>
+              <td><span class="badge badge-info">{{ s.overall_completeness }}</span></td>
+              <td><a href="{{ url_for('assets.scan_detail', scan_id=s.id) }}" class="btn btn-secondary btn-sm">View Evidence</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title">Evidence-Based Recommendations</h2>
+    {% if not recommendations %}
+      <div class="empty-state">No additional automated recommendations for the current state.</div>
+    {% else %}
+      {% for rec in recommendations %}
+        <div style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px;">
+          <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+            <strong>{{ rec.title }}</strong>
+            <span class="badge {{ 'badge-danger' if rec.priority == 'critical' else 'badge-warning' if rec.priority == 'high' else 'badge-info' }}">{{ rec.priority|title }}</span>
+          </div>
+          <p style="margin: 6px 0;">{{ rec.recommendation }}</p>
+          <div class="help-text">Basis: {{ rec.evidence_source }}</div>
+          <form method="post" action="{{ url_for('actions.create_action') }}" style="margin-top: 8px;">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="asset_id" value="{{ asset.id }}">
+            <input type="hidden" name="scan_id" value="{{ latest_scan.id if latest_scan else '' }}">
+            <input type="hidden" name="recommendation" value="{{ rec.recommendation }}">
+            <input type="hidden" name="evidence_source" value="{{ rec.evidence_source }}">
+            <input type="hidden" name="priority" value="{{ rec.priority }}">
+            <input type="hidden" name="owner" value="{{ asset.owner }}">
+            <input type="hidden" name="status" value="Open">
+            <input type="hidden" name="next_url" value="{{ url_for('assets.asset_detail', asset_id=asset.id) }}">
+            <button type="submit" class="btn btn-secondary btn-sm">+ Track as Migration Action</button>
+          </form>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">
+      <span>Tracked Migration Actions ({{ asset.actions|length }})</span>
+      <a href="{{ url_for('actions.list_actions') }}" class="btn btn-secondary btn-sm">All Actions</a>
+    </h2>
+    {% if not asset.actions %}
+      <div class="empty-state">No migration actions created for this asset yet.</div>
+    {% else %}
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Recommendation</th>
+              <th>Priority</th>
+              <th>Status</th>
+              <th>Owner</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for act in asset.actions %}
+              <tr>
+                <td>{{ act.recommendation }}</td>
+                <td><span class="badge badge-warning">{{ act.priority|title }}</span></td>
+                <td><span class="badge badge-info">{{ act.status }}</span></td>
+                <td>{{ act.owner }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

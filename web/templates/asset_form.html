@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit Asset' if mode == 'edit' else 'New Authorized Asset' }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>{{ 'Edit Authorized TLS Asset' if mode == 'edit' else 'Register Authorized TLS Asset' }}</h1>
+    <p class="page-subtitle">Specify endpoint details and business HNDL planning assumptions (X, Y, Z).</p>
+  </div>
+  <a href="{{ url_for('assets.list_assets') }}" class="btn btn-secondary">&larr; Back to Assets</a>
+</div>
+
+<div class="card">
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="name">Asset Name *</label>
+        <input type="text" id="name" name="name" required maxlength="120" value="{{ form_data.get('name', '') }}" placeholder="e.g., Lab Nginx TLS Gateway">
+      </div>
+      <div class="form-group">
+        <label for="host">Hostname or IP *</label>
+        <input type="text" id="host" name="host" required maxlength="253" value="{{ form_data.get('host', '') }}" placeholder="e.g., 127.0.0.1 or tls.lab.internal">
+        <span class="help-text">Enter only hostname or IPv4/IPv6 (no https:// scheme or path).</span>
+      </div>
+      <div class="form-group">
+        <label for="port">TCP Port *</label>
+        <input type="number" id="port" name="port" required min="1" max="65535" value="{{ form_data.get('port', '443') }}">
+      </div>
+      <div class="form-group">
+        <label for="environment">Environment *</label>
+        <select id="environment" name="environment" required>
+          {% for env in environments %}
+            <option value="{{ env }}" {% if form_data.get('environment') == env %}selected{% endif %}>{{ env|title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="owner">Owner / Team *</label>
+        <input type="text" id="owner" name="owner" required maxlength="120" value="{{ form_data.get('owner', '') }}" placeholder="e.g., Security Engineering">
+      </div>
+      <div class="form-group">
+        <label for="data_sensitivity">Data Sensitivity *</label>
+        <select id="data_sensitivity" name="data_sensitivity" required>
+          {% for s in sensitivities %}
+            <option value="{{ s }}" {% if form_data.get('data_sensitivity') == s %}selected{% endif %}>{{ s|title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <hr style="border: 0; border-top: 1px solid var(--border); margin: 16px 0;">
+    <h2 class="card-title">HNDL Planning Inputs (Mosca's X + Y &gt; Z)</h2>
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label for="x_confidentiality_years">Data Confidentiality Lifetime (X, years) *</label>
+        <input type="number" step="0.1" min="0" max="100" id="x_confidentiality_years" name="x_confidentiality_years" data-hndl-x required value="{{ form_data.get('x_confidentiality_years', '5') }}">
+      </div>
+      <div class="form-group">
+        <label for="y_migration_years">Estimated Migration Time (Y, years) *</label>
+        <input type="number" step="0.1" min="0" max="100" id="y_migration_years" name="y_migration_years" data-hndl-y required value="{{ form_data.get('y_migration_years', '2') }}">
+      </div>
+      <div class="form-group">
+        <label for="z_quantum_horizon_years">Assumed Quantum Threat Horizon (Z, years) *</label>
+        <input type="number" step="0.1" min="0.1" max="100" id="z_quantum_horizon_years" name="z_quantum_horizon_years" data-hndl-z required value="{{ form_data.get('z_quantum_horizon_years', '10') }}">
+        <span class="help-text">Z is a user planning assumption, not a predictive forecast.</span>
+      </div>
+    </div>
+
+    <div class="alert alert-info" data-hndl-preview></div>
+
+    <div class="form-group">
+      <label for="notes">Notes / Authorization Scope Reference</label>
+      <textarea id="notes" name="notes" rows="3" maxlength="2000" placeholder="Optional scope notes, data classification context, or owner ticket ID...">{{ form_data.get('notes', '') }}</textarea>
+    </div>
+
+    <div style="display: flex; gap: 10px;">
+      <button type="submit" class="btn btn-primary">{{ 'Save Changes' if mode == 'edit' else 'Create Asset' }}</button>
+      <a href="{{ url_for('assets.list_assets') }}" class="btn btn-secondary">Cancel</a>
+    </div>
+  </form>
+</div>
+{% endblock %}

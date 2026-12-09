@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% block title %}Security Alerts{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Cryptographic Change &amp; Expiry Alerts</h1>
+    <p class="page-subtitle">Evidence-backed alerts generated from consecutive successful scans and certificate expiry thresholds.</p>
+  </div>
+</div>
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Total Alerts</div>
+    <div class="kpi-value">{{ total_alerts }}</div>
+    <div class="kpi-note">{{ unread_alerts }} unread / {{ resolved_alerts }} resolved</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Critical / High (Active)</div>
+    <div class="kpi-value">{{ critical_alerts }} / {{ high_alerts }}</div>
+    <div class="kpi-note">Downgrades, KEX loss, trust regressions</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Medium (Active)</div>
+    <div class="kpi-value">{{ medium_alerts }}</div>
+    <div class="kpi-note">Cipher/signature changes, approaching expiry</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Informational</div>
+    <div class="kpi-value">{{ informational_alerts }}</div>
+    <div class="kpi-note">Renewals, newly confirmed hybrid KEX</div>
+  </div>
+</section>
+
+<div class="card" style="margin-bottom: 18px;">
+  <form method="get" action="{{ url_for('alerts.list_alerts') }}" class="form-grid" style="align-items: end;">
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="severity">Severity</label>
+      <select id="severity" name="severity">
+        <option value="">All Severities</option>
+        {% for s in severities %}
+          <option value="{{ s }}" {% if sev_filter == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="status">Alert Status</label>
+      <select id="status" name="status">
+        <option value="">All Statuses</option>
+        <option value="Unread" {% if status_filter == 'Unread' %}selected{% endif %}>Unread</option>
+        {% for st in statuses %}
+          <option value="{{ st }}" {% if status_filter == st %}selected{% endif %}>{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="asset_id">Asset</label>
+      <select id="asset_id" name="asset_id">
+        <option value="">All Assets</option>
+        {% for a in assets %}
+          <option value="{{ a.id }}" {% if asset_filter == a.id %}selected{% endif %}>{{ a.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin-bottom: 0;">
+      <label for="date">Date (UTC)</label>
+      <input type="date" id="date" name="date" value="{{ date_filter }}">
+    </div>
+    <div style="display: flex; gap: 8px;">
+      <button type="submit" class="btn btn-secondary">Apply Filters</button>
+      <a href="{{ url_for('alerts.list_alerts') }}" class="btn btn-secondary">Reset</a>
+    </div>
+  </form>
+</div>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Security Alerts ({{ alerts|length }})</h2>
+  {% if not alerts %}
+    <div class="empty-state">No security alerts match the current filter criteria.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Alert &amp; Evidence</th>
+            <th>Asset</th>
+            <th>Status / Read</th>
+            <th>Occurrences</th>
+            <th>Last Seen (UTC)</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for al in alerts %}
+            <tr>
+              <td>
+                <span class="badge {{ 'badge-danger' if al.severity == 'Critical' else 'badge-warning' if al.severity in ['High', 'Medium'] else 'badge-info' }}">
+                  {{ al.severity }}
+                </span>
+              </td>
+              <td>
+                <a href="{{ url_for('alerts.alert_detail', alert_id=al.id) }}"><strong>{{ al.title }}</strong></a>
+                <div class="help-text">{{ al.evidence }}</div>
+              </td>
+              <td><a href="{{ url_for('assets.asset_detail', asset_id=al.asset_id) }}">{{ al.asset.name }}</a></td>
+              <td>
+                <span class="badge {{ 'badge-success' if al.status == 'Resolved' else 'badge-info' if al.status == 'Acknowledged' else 'badge-warning' }}">{{ al.status }}</span>
+                {% if not al.is_read %}
+                  <span class="badge badge-danger">Unread</span>
+                {% else %}
+                  <span class="badge badge-neutral">Read</span>
+                {% endif %}
+              </td>
+              <td>{{ al.occurrence_count }}x</td>
+              <td>{{ al.last_seen_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <a href="{{ url_for('alerts.alert_detail', alert_id=al.id) }}" class="btn btn-secondary btn-sm">Inspect</a>
+                  {% if al.status != 'Resolved' %}
+                    <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=al.id) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                      <input type="hidden" name="action" value="resolve">
+                      <input type="hidden" name="next_url" value="{{ url_for('alerts.list_alerts') }}">
+                      <button type="submit" class="btn btn-primary btn-sm">Resolve</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2 class="card-title">Recent Detected Cryptographic Changes (Audit Log)</h2>
+  {% if not recent_changes %}
+    <div class="empty-state">No changes detected across consecutive successful scans yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Detected (UTC)</th>
+            <th>Asset</th>
+            <th>Property</th>
+            <th>Previous &rarr; Current</th>
+            <th>Severity / Type</th>
+            <th>Reasoning</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for ch in recent_changes %}
+            <tr>
+              <td>{{ ch.detected_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td><a href="{{ url_for('assets.asset_detail', asset_id=ch.asset_id) }}">{{ ch.asset.name }}</a></td>
+              <td class="mono">{{ ch.property_name }}</td>
+              <td class="mono">{{ ch.previous_value }} &rarr; {{ ch.current_value }}</td>
+              <td>
+                <span class="badge {{ 'badge-danger' if ch.severity == 'Critical' else 'badge-warning' if ch.severity in ['High', 'Medium'] else 'badge-neutral' if ch.severity == 'Unknown' else 'badge-info' }}">
+                  {{ ch.severity }}
+                </span>
+                <span class="help-text">({{ ch.change_type }})</span>
+              </td>
+              <td class="help-text">{{ ch.reasoning }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

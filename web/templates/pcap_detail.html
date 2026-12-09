@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}PCAP Inspection #{{ record.id }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>PCAP Inspection #{{ record.id }} — <span class="mono">{{ record.filename }}</span></h1>
+    <p class="page-subtitle">Uploaded {{ record.uploaded_at.strftime('%Y-%m-%d %H:%M:%S UTC') }} · {{ record.file_size_bytes }} bytes</p>
+  </div>
+  <a href="{{ url_for('pcap.index') }}" class="btn btn-secondary">&larr; Back to PCAP Inspector</a>
+</div>
+
+<div class="alert {{ 'alert-success' if record.parse_status == 'Parsed' else 'alert-danger' if record.parse_status == 'Malformed / Error' else 'alert-warning' }}">
+  <strong>Parse Status: {{ record.parse_status }}</strong> — {{ record.completeness_notes }}
+  {% if record.error_message %}<div class="mono" style="margin-top: 4px;">{{ record.error_message }}</div>{% endif %}
+</div>
+
+<div class="alert alert-info">
+  <strong>Scope &amp; Limitations:</strong> {{ record.limitations }}
+</div>
+
+<section class="grid grid-2">
+  <div class="card">
+    <h2 class="card-title">Observed ClientHello Messages ({{ client_hellos|length }})</h2>
+    {% if not client_hellos %}
+      <div class="empty-state">No plaintext ClientHello messages observed in this capture.</div>
+    {% else %}
+      {% for ch in client_hellos %}
+        <div style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px;">
+          <div class="mono"><strong>{{ ch.flow }}</strong></div>
+          <div class="kv-list" style="margin-top: 8px;">
+            <div class="kv-key">SNI</div>
+            <div class="kv-val mono">{{ ch.sni }}</div>
+            <div class="kv-key">Supported Versions</div>
+            <div class="kv-val mono">{{ ch.supported_versions|join(', ') }}</div>
+            <div class="kv-key">Supported Groups</div>
+            <div class="kv-val mono">{{ ch.supported_groups|join(', ') }}</div>
+            <div class="kv-key">Key Share Groups</div>
+            <div class="kv-val mono">{{ ch.key_share_groups|join(', ') }}</div>
+            <div class="kv-key">Hybrid Group Offered</div>
+            <div class="kv-val">{{ 'Yes' if ch.hybrid_offered else 'No / Not observed' }}</div>
+          </div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Observed ServerHello Messages ({{ server_hellos|length }})</h2>
+    {% if not server_hellos %}
+      <div class="empty-state">No plaintext ServerHello messages observed in this capture. Server negotiation remains Unknown.</div>
+    {% else %}
+      {% for sh in server_hellos %}
+        <div style="border-bottom: 1px solid var(--border); padding-bottom: 12px; margin-bottom: 12px;">
+          <div class="mono"><strong>{{ sh.flow }}</strong> ({{ sh.message_role }})</div>
+          <div class="kv-list" style="margin-top: 8px;">
+            <div class="kv-key">Negotiated Version</div>
+            <div class="kv-val mono">{{ sh.negotiated_version }}</div>
+            <div class="kv-key">Selected Cipher</div>
+            <div class="kv-val mono">{{ sh.selected_cipher }}</div>
+            <div class="kv-key">Selected KEX Group</div>
+            <div class="kv-val mono">{{ sh.selected_key_exchange_group }}</div>
+            <div class="kv-key">Hybrid Selected</div>
+            <div class="kv-val">{{ 'Yes' if sh.hybrid_negotiated else 'No (classical or unknown)' }}</div>
+            <div class="kv-key">Post-ServerHello</div>
+            <div class="kv-val">{{ sh.post_server_hello_messages }}</div>
+          </div>
+        </div>
+      {% endfor %}
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

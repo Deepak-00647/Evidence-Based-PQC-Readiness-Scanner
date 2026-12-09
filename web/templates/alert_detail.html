@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Alert #{{ alert.id }} — {{ alert.asset.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>
+      Alert #{{ alert.id }} — {{ alert.title }}
+    </h1>
+    <p class="page-subtitle">
+      Asset: <a href="{{ url_for('assets.asset_detail', asset_id=alert.asset_id) }}">{{ alert.asset.name }}</a> (<span class="mono">{{ alert.asset.host }}:{{ alert.asset.port }}</span>)
+    </p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('alerts.list_alerts') }}" class="btn btn-secondary">&larr; All Alerts</a>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">
+      <span>Alert Evidence &amp; Metadata</span>
+      <span class="badge {{ 'badge-danger' if alert.severity == 'Critical' else 'badge-warning' if alert.severity in ['High', 'Medium'] else 'badge-info' }}">{{ alert.severity }}</span>
+    </h2>
+    <div class="kv-list" style="margin-bottom: 12px;">
+      <div class="kv-key">Alert Type</div>
+      <div class="kv-val mono">{{ alert.alert_type }}</div>
+      <div class="kv-key">Status</div>
+      <div class="kv-val">
+        <strong>{{ alert.status }}</strong> ·
+        {% if alert.is_read %}Read{% else %}<strong>Unread</strong>{% endif %}
+      </div>
+      <div class="kv-key">Confidence</div>
+      <div class="kv-val">{{ alert.confidence }}</div>
+      <div class="kv-key">Occurrences</div>
+      <div class="kv-val">{{ alert.occurrence_count }} (deduplicated)</div>
+      <div class="kv-key">First Detected (UTC)</div>
+      <div class="kv-val">{{ alert.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+      <div class="kv-key">Last Observed (UTC)</div>
+      <div class="kv-val">{{ alert.last_seen_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+      {% if alert.read_at %}
+        <div class="kv-key">Read At (UTC)</div>
+        <div class="kv-val">{{ alert.read_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+      {% endif %}
+      {% if alert.resolved_at %}
+        <div class="kv-key">Resolved At (UTC)</div>
+        <div class="kv-val">{{ alert.resolved_at.strftime('%Y-%m-%d %H:%M:%S') }}</div>
+      {% endif %}
+      <div class="kv-key">Description</div>
+      <div class="kv-val">{{ alert.description }}</div>
+      <div class="kv-key">Direct Evidence</div>
+      <div class="kv-val mono">{{ alert.evidence }}</div>
+      <div class="kv-key">Fingerprint</div>
+      <div class="kv-val mono help-text">{{ alert.fingerprint }}</div>
+    </div>
+
+    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+      {% if not alert.is_read %}
+        <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=alert.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="read">
+          <button type="submit" class="btn btn-secondary btn-sm">Mark Read</button>
+        </form>
+      {% else %}
+        <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=alert.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="unread">
+          <button type="submit" class="btn btn-secondary btn-sm">Mark Unread</button>
+        </form>
+      {% endif %}
+
+      {% if alert.status == 'New' %}
+        <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=alert.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="acknowledge">
+          <button type="submit" class="btn btn-secondary btn-sm">Acknowledge</button>
+        </form>
+      {% endif %}
+
+      {% if alert.status != 'Resolved' %}
+        <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=alert.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="resolve">
+          <button type="submit" class="btn btn-primary btn-sm">Resolve Alert</button>
+        </form>
+      {% else %}
+        <form method="post" action="{{ url_for('alerts.perform_alert_action', alert_id=alert.id) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="reopen">
+          <button type="submit" class="btn btn-secondary btn-sm">Reopen Alert</button>
+        </form>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Associated Scans</h2>
+    <div class="kv-list" style="margin-bottom: 14px;">
+      <div class="kv-key">Baseline Scan</div>
+      <div class="kv-val">
+        {% if alert.baseline_scan %}
+          <a href="{{ url_for('assets.scan_detail', scan_id=alert.baseline_scan.id) }}">Scan #{{ alert.baseline_scan.id }}</a>
+          ({{ alert.baseline_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }} — {{ alert.baseline_scan.summary_label }})
+        {% else %}
+          Not applicable (single-scan threshold alert)
+        {% endif %}
+      </div>
+      <div class="kv-key">Comparison Scan</div>
+      <div class="kv-val">
+        {% if alert.comparison_scan %}
+          <a href="{{ url_for('assets.scan_detail', scan_id=alert.comparison_scan.id) }}">Scan #{{ alert.comparison_scan.id }}</a>
+          ({{ alert.comparison_scan.scanned_at.strftime('%Y-%m-%d %H:%M UTC') }} — {{ alert.comparison_scan.summary_label }})
+        {% else %}
+          Unavailable
+        {% endif %}
+      </div>
+    </div>
+    {% if alert.baseline_scan and alert.comparison_scan %}
+      <a href="{{ url_for('assets.compare_asset_scans', asset_id=alert.asset_id, baseline_id=alert.baseline_scan.id, target_id=alert.comparison_scan.id) }}" class="btn btn-secondary btn-sm">
+        Open Full Side-by-Side Scan Comparison
+      </a>
+    {% endif %}
+  </div>
+</section>
+
+{% if related_changes %}
+<section class="card">
+  <h2 class="card-title">Detected Changes Recorded for Scan #{{ alert.comparison_scan_id }}</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Property</th>
+          <th>Previous</th>
+          <th>Current</th>
+          <th>Severity</th>
+          <th>Reasoning</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ch in related_changes %}
+          <tr>
+            <td class="mono">{{ ch.property_name }}</td>
+            <td class="mono">{{ ch.previous_value }}</td>
+            <td class="mono">{{ ch.current_value }}</td>
+            <td><span class="badge badge-info">{{ ch.severity }}</span></td>
+            <td class="help-text">{{ ch.reasoning }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

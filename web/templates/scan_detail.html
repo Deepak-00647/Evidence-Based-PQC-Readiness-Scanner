@@ -1,0 +1,189 @@
+{% extends "base.html" %}
+{% block title %}Scan #{{ scan.id }} — {{ asset.name }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>
+      Scan #{{ scan.id }} — {{ asset.name }}
+      {% if scan.is_demo_sample %}<span class="badge badge-demo">DEMO SAMPLE</span>{% endif %}
+    </h1>
+    <p class="page-subtitle">
+      Observed {{ scan.scanned_at.strftime('%Y-%m-%d %H:%M:%S UTC') }} · Endpoint: <span class="mono">{{ asset.host }}:{{ asset.port }}</span>
+    </p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('assets.asset_detail', asset_id=asset.id) }}" class="btn btn-secondary">&larr; Back to Asset</a>
+    <a href="{{ url_for('reports.download_asset_report', asset_id=asset.id) }}" class="btn btn-primary">Download PDF Report</a>
+  </div>
+</div>
+
+{% if scan.error_details %}
+  <div class="alert alert-warning">
+    <strong>Recorded Error / Diagnostic Detail:</strong> {{ scan.error_details }}
+  </div>
+{% endif %}
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">
+    <span>Evidence-Based Readiness Findings</span>
+    <span class="badge badge-info">{{ scan.summary_label }}</span>
+  </h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Category</th>
+          <th>Status</th>
+          <th>Confidence</th>
+          <th>Finding &amp; Direct Evidence</th>
+          <th>Limitations</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in scan.findings %}
+          <tr>
+            <td><strong>{{ f.category }}</strong></td>
+            <td>{{ f.status }}</td>
+            <td>
+              <span class="badge {{ 'badge-success' if f.confidence == 'Confirmed' else 'badge-info' if f.confidence == 'Partial' else 'badge-warning' }}">
+                {{ f.confidence }}
+              </span>
+            </td>
+            <td>
+              <div>{{ f.finding }}</div>
+              <div class="help-text" style="margin-top: 4px;"><strong>Evidence:</strong> {{ f.evidence }}</div>
+            </td>
+            <td class="help-text">{{ f.limitations }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Live Python TLS Telemetry</h2>
+    <div class="kv-list">
+      <div class="kv-key">TCP Connected</div>
+      <div class="kv-val">{{ 'Yes' if scan.tcp_connected else 'No' }} (TCP reachability alone is not TLS or PQC readiness)</div>
+      <div class="kv-key">TLS Handshake</div>
+      <div class="kv-val">{{ 'Succeeded' if scan.tls_success else 'Failed' }}</div>
+      <div class="kv-key">Resolved Pinned IP</div>
+      <div class="kv-val mono">{{ scan.resolved_ip or 'N/A' }}</div>
+      <div class="kv-key">SNI Sent</div>
+      <div class="kv-val mono">{{ scan.sni_used or 'None (IP literal)' }}</div>
+      <div class="kv-key">TLS Protocol</div>
+      <div class="kv-val mono">{{ scan.tls_version or 'Not observed' }}</div>
+      <div class="kv-key">Cipher Suite</div>
+      <div class="kv-val mono">{{ scan.cipher_suite or 'Not observed' }}{% if scan.cipher_bits %} ({{ scan.cipher_bits }}-bit){% endif %}</div>
+      <div class="kv-key">Cert Overall Verified</div>
+      <div class="kv-val">
+        {% if scan.cert_verified is true %}Yes (chain + hostname/SAN + parse all passed){% elif scan.cert_verified is false %}No — {{ scan.cert_verification_error }}{% else %}N/A{% endif %}
+      </div>
+      <div class="kv-key">Cert Chain Trust</div>
+      <div class="kv-val">
+        {% if scan.cert_chain_verified is true %}Valid against system trust store{% elif scan.cert_chain_verified is false %}Failed — {{ scan.cert_chain_error }}{% else %}N/A{% endif %}
+      </div>
+      <div class="kv-key">Hostname / IP SAN</div>
+      <div class="kv-val">
+        {% if scan.cert_hostname_verified is true %}Matched{% elif scan.cert_hostname_verified is false %}Failed / Not matched — {{ scan.cert_hostname_error }}{% else %}N/A{% endif %}
+      </div>
+      {% if scan.cert_parse_error %}
+      <div class="kv-key">Cert Parse Error</div>
+      <div class="kv-val">{{ scan.cert_parse_error }}</div>
+      {% endif %}
+      <div class="kv-key">Cert Subject</div>
+      <div class="kv-val mono">{{ scan.cert_subject or 'N/A' }}</div>
+      <div class="kv-key">Cert Issuer</div>
+      <div class="kv-val mono">{{ scan.cert_issuer or 'N/A' }}</div>
+      <div class="kv-key">Validity Window</div>
+      <div class="kv-val">
+        {% if scan.cert_not_before and scan.cert_not_after %}
+          {{ scan.cert_not_before.strftime('%Y-%m-%d') }} to {{ scan.cert_not_after.strftime('%Y-%m-%d') }} ({{ scan.cert_days_until_expiry }} days remaining)
+        {% else %}
+          N/A
+        {% endif %}
+      </div>
+      <div class="kv-key">Cert Public Key</div>
+      <div class="kv-val mono">{{ scan.cert_pubkey_type or 'N/A' }}{% if scan.cert_pubkey_bits %} ({{ scan.cert_pubkey_bits }}-bit){% endif %}</div>
+      <div class="kv-key">Signature Algorithm</div>
+      <div class="kv-val mono">{{ scan.cert_signature_alg or 'N/A' }}</div>
+      <div class="kv-key">Scanner Version</div>
+      <div class="kv-val help-text">{{ scan.scanner_version }}</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Optional OpenSSL Hybrid Key-Exchange Probe</h2>
+    <div class="kv-list">
+      <div class="kv-key">Probe Outcome</div>
+      <div class="kv-val">
+        <span class="badge {{ 'badge-success' if scan.hybrid_probe_status == 'Hybrid group confirmed' else 'badge-warning' if scan.hybrid_probe_status == 'Classical group negotiated' else 'badge-neutral' }}">
+          {{ scan.hybrid_probe_status }}
+        </span>
+      </div>
+      <div class="kv-key">Target Hybrid Group</div>
+      <div class="kv-val mono">{{ scan.hybrid_target_group or 'X25519MLKEM768' }}</div>
+      <div class="kv-key">Observed Group</div>
+      <div class="kv-val mono">{{ scan.hybrid_observed_group or 'Not observed' }}</div>
+      <div class="kv-key">Observation Source</div>
+      <div class="kv-val">{{ scan.kex_source or 'Unavailable / Not observable' }}</div>
+      <div class="kv-key">OpenSSL Version</div>
+      <div class="kv-val mono">{{ scan.openssl_version or 'Unavailable' }}</div>
+      <div class="kv-key">Reason / Details</div>
+      <div class="kv-val">{{ scan.hybrid_probe_reason or 'N/A' }}</div>
+    </div>
+    {% if scan.hybrid_probe_output_excerpt %}
+      <details style="margin-top: 12px;">
+        <summary style="cursor: pointer; font-weight: 600; font-size: 0.85rem;">View Sanitized OpenSSL Output Excerpt</summary>
+        <pre class="code-block">{{ scan.hybrid_probe_output_excerpt }}</pre>
+      </details>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Recommendations Derived From This Scan &amp; HNDL Profile</h2>
+  {% if not recommendations %}
+    <div class="empty-state">No automated recommendations triggered.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Priority</th>
+            <th>Recommendation</th>
+            <th>Basis</th>
+            <th>Track</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rec in recommendations %}
+            <tr>
+              <td><span class="badge {{ 'badge-danger' if rec.priority == 'critical' else 'badge-warning' if rec.priority == 'high' else 'badge-info' }}">{{ rec.priority|title }}</span></td>
+              <td><strong>{{ rec.title }}</strong><div>{{ rec.recommendation }}</div></td>
+              <td class="help-text">{{ rec.evidence_source }}</td>
+              <td>
+                <form method="post" action="{{ url_for('actions.create_action') }}">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="asset_id" value="{{ asset.id }}">
+                  <input type="hidden" name="scan_id" value="{{ scan.id }}">
+                  <input type="hidden" name="recommendation" value="{{ rec.recommendation }}">
+                  <input type="hidden" name="evidence_source" value="{{ rec.evidence_source }}">
+                  <input type="hidden" name="priority" value="{{ rec.priority }}">
+                  <input type="hidden" name="owner" value="{{ asset.owner }}">
+                  <input type="hidden" name="status" value="Open">
+                  <input type="hidden" name="next_url" value="{{ url_for('assets.scan_detail', scan_id=scan.id) }}">
+                  <button type="submit" class="btn btn-secondary btn-sm">+ Create Action</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from io import BytesIO
+import json
 from typing import Any
 
 from reportlab.lib import colors
@@ -12,10 +13,71 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from assets.service import asset_hndl, scan_to_dict
+from assessment.hndl import evaluate_hndl_safe
+from assessment.risk_intelligence import (
+    CURRENT_METHODOLOGY_VERSION,
+    RISK_LIMITATIONS_DOC,
+    evaluate_asset_risk,
+)
+from assets.service import scan_to_dict
 from history.comparison import compare_scans
+from migration.prioritization import (
+    PRIORITY_FORMULA_DOC,
+    build_migration_roadmap,
+    prioritize_single_asset,
+)
 from migration.recommendations import generate_recommendations
-from storage.models import Asset
+from storage.models import Asset, RiskAssessment
+
+
+def _safe_asset_hndl(asset: Asset):
+    """Evaluate Mosca HNDL safely for an Asset without inventing missing X/Y/Z values."""
+    return evaluate_hndl_safe(
+        asset.x_confidentiality_years,
+        asset.y_migration_years,
+        asset.z_quantum_horizon_years,
+        data_sensitivity=asset.data_sensitivity,
+        environment=asset.environment,
+    )
+
+
+def _format_hndl_summary(hndl: Any) -> str:
+    if not getattr(hndl, "has_sufficient_inputs", True):
+        return (
+            f"HNDL Status: Insufficient Data ({hndl.verdict}) "
+            "No invented defaults were substituted."
+        )
+    return (
+        f"HNDL Planning Calculation: X={hndl.x_confidentiality_years:g}y (confidentiality) + "
+        f"Y={hndl.y_migration_years:g}y (migration) = {hndl.combined_years:g}y vs "
+        f"Z={hndl.z_quantum_horizon_years:g}y (assumed horizon). Verdict: {hndl.verdict} "
+        f"Planning Urgency Score: {hndl.urgency_score}/100 ({hndl.priority_tier}). "
+        "(Note: Z is an assumption, not a forecast; score is not an attack probability.)"
+    )
+
+
+def _parse_stored_factors(raw_json: str | None) -> list[dict[str, Any]]:
+    if not raw_json:
+        return []
+    try:
+        parsed = json.loads(raw_json)
+        return parsed if isinstance(parsed, list) else []
+    except (ValueError, TypeError):
+        return []
+
+
+def _latest_risk_assessment(asset: Asset) -> RiskAssessment | None:
+    assessments = list(getattr(asset, "risk_assessments", None) or [])
+    if not assessments:
+        return None
+    assessments.sort(
+        key=lambda r: (
+            r.assessed_at or datetime.min.replace(tzinfo=timezone.utc),
+            r.id or 0,
+        ),
+        reverse=True,
+    )
+    return assessments[0]
 
 
 def _p(text: Any, style: ParagraphStyle) -> Paragraph:
@@ -134,23 +196,31 @@ def build_audit_pdf(
             ]
         ]
         for asset in assets:
-            hndl = asset_hndl(asset)
+            hndl = _safe_asset_hndl(asset)
             latest = asset.latest_scan
+            latest_ra = _latest_risk_assessment(asset)
             demo_tag = " [DEMO SAMPLE]" if asset.is_demo_sample else ""
             scan_txt = (
                 f"{latest.summary_label} ({latest.scanned_at.strftime('%Y-%m-%d %H:%M UTC')})"
                 if latest
                 else "Not yet scanned"
             )
+            if latest_ra is not None:
+                scan_txt += (
+                    f"\nRisk: {latest_ra.risk_score}/100 ({latest_ra.risk_category})"
+                    f" | {latest_ra.priority_category}"
+                )
+            hndl_cell_txt = (
+                f"{hndl.arithmetic_display}\nUrgency: {hndl.urgency_score}/100 ({hndl.priority_tier})"
+                if getattr(hndl, "has_sufficient_inputs", True)
+                else f"{hndl.arithmetic_display}\nStatus: {hndl.priority_tier}"
+            )
             inv_rows.append(
                 [
                     _p(f"{asset.name}{demo_tag}\nOwner: {asset.owner}", cell_style),
                     _p(f"{asset.host}:{asset.port}", cell_style),
                     _p(f"{asset.environment} / {asset.data_sensitivity}", cell_style),
-                    _p(
-                        f"{hndl.arithmetic_display}\nUrgency: {hndl.urgency_score}/100 ({hndl.priority_tier})",
-                        cell_style,
-                    ),
+                    _p(hndl_cell_txt, cell_style),
                     _p(scan_txt, cell_style),
                 ]
             )
@@ -174,22 +244,183 @@ def build_audit_pdf(
     openssl_versions: set[str] = set()
 
     for idx, asset in enumerate(assets, start=1):
-        hndl = asset_hndl(asset)
+        hndl = _safe_asset_hndl(asset)
         demo_banner = " [DEMO / SAMPLE RECORD]" if asset.is_demo_sample else ""
         story.append(
             _p(f"2.{idx} {asset.name} ({asset.host}:{asset.port}){demo_banner}", h3_style)
         )
-        story.append(
-            _p(
-                f"HNDL Planning Calculation: X={hndl.x_confidentiality_years:g}y (confidentiality) + "
-                f"Y={hndl.y_migration_years:g}y (migration) = {hndl.combined_years:g}y vs "
-                f"Z={hndl.z_quantum_horizon_years:g}y (assumed horizon). Verdict: {hndl.verdict} "
-                f"Planning Urgency Score: {hndl.urgency_score}/100 ({hndl.priority_tier}). "
-                "(Note: Z is an assumption, not a forecast; score is not an attack probability.)",
-                body_style,
-            )
-        )
+        story.append(_p(_format_hndl_summary(hndl), body_style))
         story.append(Spacer(1, 3))
+
+        # Phase 4 Risk Intelligence & Migration Prioritization (persisted RiskAssessment preserved verbatim)
+        latest_ra = _latest_risk_assessment(asset)
+        if latest_ra is None:
+            story.append(
+                _p(
+                    "Phase 4 Risk Intelligence: Unavailable — no persisted RiskAssessment snapshot "
+                    "has been recorded for this asset yet.",
+                    body_style,
+                )
+            )
+            story.append(Spacer(1, 3))
+        else:
+            stored_ver = latest_ra.effective_methodology_version
+            meth_label = latest_ra.methodology_label
+            assessed_str = (
+                latest_ra.assessed_at.strftime("%Y-%m-%d %H:%M UTC")
+                if latest_ra.assessed_at
+                else "N/A"
+            )
+            hndl_ra_status = (
+                f"{latest_ra.hndl_tier} (Urgency: {latest_ra.hndl_urgency_score}/100, "
+                f"Mosca Exceeded: {'Yes' if latest_ra.hndl_threshold_exceeded else 'No'})"
+                if latest_ra.hndl_urgency_score is not None
+                else f"{latest_ra.hndl_tier} (missing/invalid X, Y, or Z inputs)"
+            )
+
+            # Derive technical risk score/category & roadmap only from existing evaluators when appropriate;
+            # never overwrite or recalculate the persisted RiskAssessment's score, category, priority, or version.
+            live_eval = evaluate_asset_risk(asset)
+            if latest_ra.is_current_methodology:
+                tech_line = (
+                    f"{live_eval.technical_risk_score}/100 ({live_eval.technical_risk_category}; "
+                    f"raw tech points={latest_ra.technical_risk_points:+g})"
+                )
+                prio_profile = prioritize_single_asset(asset, risk_eval=live_eval)
+                roadmap = build_migration_roadmap(asset, live_eval)
+                uncertainty_items = list(prio_profile.uncertainty_notes or live_eval.missing_evidence)
+                next_action_txt = prio_profile.suggested_next_action
+                assess_req_txt = prio_profile.assessment_requirement
+            else:
+                tech_line = (
+                    f"{latest_ra.technical_risk_points:+g} stored technical points "
+                    "(legacy snapshot; separate technical category not stored in Phase4-v1)"
+                )
+                roadmap = build_migration_roadmap(asset, live_eval)
+                uncertainty_items = list(live_eval.missing_evidence)
+                next_action_txt = ""
+                assess_req_txt = ""
+
+            story.append(
+                _p(
+                    f"Phase 4 Risk Intelligence (Snapshot #{latest_ra.id}, Assessed: {assessed_str}):",
+                    body_style,
+                )
+            )
+            ra_rows = [
+                [_p("Risk Intelligence Field", cell_bold), _p("Stored Assessment Value", cell_bold)],
+                [
+                    _p("Methodology Version", cell_style),
+                    _p(f"{stored_ver} ({meth_label})", cell_style),
+                ],
+                [
+                    _p("Overall Risk Score & Category", cell_style),
+                    _p(
+                        f"{latest_ra.risk_score}/100 ({latest_ra.risk_category}) | "
+                        f"Evidence Confidence: {latest_ra.evidence_confidence}",
+                        cell_style,
+                    ),
+                ],
+                [_p("Technical Risk", cell_style), _p(tech_line, cell_style)],
+                [_p("HNDL Assessment Status", cell_style), _p(hndl_ra_status, cell_style)],
+                [
+                    _p("Migration Priority", cell_style),
+                    _p(
+                        f"{latest_ra.priority_score}/100 ({latest_ra.priority_category}) | "
+                        f"Trend: {latest_ra.trend_status}",
+                        cell_style,
+                    ),
+                ],
+                [
+                    _p("Prioritization Methodology", cell_style),
+                    _p(PRIORITY_FORMULA_DOC, cell_style),
+                ],
+            ]
+            if next_action_txt:
+                ra_rows.append([_p("Suggested Next Action", cell_style), _p(next_action_txt, cell_style)])
+            if assess_req_txt:
+                ra_rows.append([_p("Assessment Requirement", cell_style), _p(assess_req_txt, cell_style)])
+            if uncertainty_items:
+                ra_rows.append(
+                    [
+                        _p("Incomplete Evidence & Limitations", cell_style),
+                        _p("; ".join(uncertainty_items), cell_style),
+                    ]
+                )
+
+            ra_table = Table(ra_rows, colWidths=[52 * mm, 126 * mm], repeatRows=1)
+            ra_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+                        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                        ("PADDING", (0, 0), (-1, -1), 4),
+                    ]
+                )
+            )
+            story.append(ra_table)
+            story.append(Spacer(1, 3))
+
+            stored_factors = _parse_stored_factors(latest_ra.factors_json)
+            if stored_factors:
+                story.append(_p("Stored Risk Factor Breakdown:", body_style))
+                rf_rows = [
+                    [
+                        _p("Dimension", cell_bold),
+                        _p("Factor & Evidence", cell_bold),
+                        _p("Points", cell_bold),
+                        _p("Confidence", cell_bold),
+                    ]
+                ]
+                for fac in stored_factors:
+                    contrib = fac.get("contribution", 0.0)
+                    sign_txt = f"{float(contrib):+g}" if isinstance(contrib, (int, float)) else str(contrib)
+                    ev_txt = fac.get("evidence") or ""
+                    lim_txt = fac.get("limitations") or ""
+                    detail = f"{fac.get('factor', 'N/A')}"
+                    if ev_txt:
+                        detail += f"\nEvidence: {ev_txt}"
+                    if lim_txt:
+                        detail += f"\nLimitations: {lim_txt}"
+                    rf_rows.append(
+                        [
+                            _p(fac.get("dimension", "N/A"), cell_style),
+                            _p(detail, cell_style),
+                            _p(sign_txt, cell_style),
+                            _p(fac.get("confidence", "Unknown"), cell_style),
+                        ]
+                    )
+                rf_table = Table(rf_rows, colWidths=[32 * mm, 102 * mm, 18 * mm, 26 * mm], repeatRows=1)
+                rf_table.setStyle(
+                    TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+                            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                            ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                            ("PADDING", (0, 0), (-1, -1), 3),
+                        ]
+                    )
+                )
+                story.append(rf_table)
+                story.append(Spacer(1, 3))
+
+            # Relevant Migration Roadmap Recommendations (top actionable / pending stages)
+            relevant_stages = [
+                st for st in roadmap if st.status in {"Action Required", "Pending Evidence", "Planned"}
+            ][:4]
+            if relevant_stages:
+                story.append(_p("Relevant Migration Roadmap Recommendations:", body_style))
+                for st in relevant_stages:
+                    story.append(
+                        _p(
+                            f"- Stage {st.step_number} ({st.title}) [{st.status} — {st.basis_type}]: "
+                            f"{st.guidance} (Ref: {st.evidence_reference})",
+                            cell_style,
+                        )
+                    )
+                story.append(Spacer(1, 3))
 
         latest = asset.latest_scan
         scan_dict = scan_to_dict(latest) if latest else None
@@ -349,6 +580,8 @@ def build_audit_pdf(
     ov_text = ", ".join(sorted(openssl_versions)) if openssl_versions else "Not invoked or unavailable in recorded scans"
     story.append(_p(f"Scanner Versions Recorded: {sv_text}", body_style))
     story.append(_p(f"OpenSSL CLI Versions Recorded: {ov_text}", body_style))
+    story.append(_p(f"Current Risk Intelligence Methodology: {CURRENT_METHODOLOGY_VERSION}", body_style))
+    story.append(_p(RISK_LIMITATIONS_DOC, body_style))
     story.append(
         _p(
             "Limitations: Live TLS checks observe a single handshake per scan and do not enumerate every "

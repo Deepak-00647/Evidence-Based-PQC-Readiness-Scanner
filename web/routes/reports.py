@@ -28,6 +28,9 @@ def download_full_report():
         .options(
             joinedload(Asset.scans).joinedload(ScanResult.findings),
             joinedload(Asset.actions),
+            joinedload(Asset.risk_assessments),
+            joinedload(Asset.alerts),
+            joinedload(Asset.monitoring_schedule),
         )
         .order_by(Asset.name.asc())
         .all()
@@ -55,6 +58,9 @@ def download_asset_report(asset_id: int):
         .options(
             joinedload(Asset.scans).joinedload(ScanResult.findings),
             joinedload(Asset.actions),
+            joinedload(Asset.risk_assessments),
+            joinedload(Asset.alerts),
+            joinedload(Asset.monitoring_schedule),
         )
         .filter(Asset.id == asset_id)
         .first()

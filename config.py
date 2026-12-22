@@ -78,7 +78,7 @@ class Config:
 
     APP_NAME = "QuantumAudit"
     APP_SUBTITLE = "Evidence-Based PQC Readiness & HNDL Risk Scanner"
-    APP_VERSION = "4.0.0-phase4"
+    APP_VERSION = "5.0.0-phase5"
     ENV_MODE = os.getenv("QUANTUM_AUDIT_ENV", "development").strip().lower()
 
     INSTANCE_DIR = INSTANCE_DIR

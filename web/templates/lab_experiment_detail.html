@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Lab Experiment #{{ experiment.id }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Experiment #{{ experiment.id }} — {{ experiment.title }}</h1>
+    <p class="page-subtitle mono">{{ experiment.target_host }}:{{ experiment.target_port }} (pinned IP: {{ experiment.resolved_ip or 'N/A' }}) · {{ experiment.environment_mode }} · Status: {{ experiment.status }}</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('lab.export_experiment_pdf', experiment_id=experiment.id) }}" class="btn btn-primary">Export Experiment PDF</a>
+    <a href="{{ url_for('lab.index') }}" class="btn btn-secondary">Back to PQC Lab</a>
+  </div>
+</div>
+
+<section class="grid grid-4" style="margin-bottom: 20px;">
+  <div class="kpi-card">
+    <div class="kpi-label">Classical Success</div>
+    <div class="kpi-value">
+      {% if comparison.classical_summary %}
+        {{ comparison.classical_summary.successful_trials }}/{{ comparison.classical_summary.total_trials }}
+      {% else %}
+        N/A
+      {% endif %}
+    </div>
+    <div class="kpi-note">
+      {% if comparison.classical_summary and comparison.classical_summary.avg_duration_ms is not none %}
+        Avg probe: {{ comparison.classical_summary.avg_duration_ms }} ms
+      {% else %}
+        No classical trials
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Hybrid Confirmed Rate</div>
+    <div class="kpi-value">
+      {% if comparison.hybrid_summary %}
+        {{ comparison.hybrid_summary.hybrid_confirmation_rate_pct }}%
+      {% else %}
+        N/A
+      {% endif %}
+    </div>
+    <div class="kpi-note">
+      {% if comparison.hybrid_summary %}
+        {{ comparison.hybrid_summary.hybrid_confirmed_trials }}/{{ comparison.hybrid_summary.total_trials }} confirmed ({{ comparison.hybrid_summary.classical_fallback_trials }} fallback)
+      {% else %}
+        No hybrid trials
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">Hybrid Avg Probe Duration</div>
+    <div class="kpi-value">
+      {% if comparison.hybrid_summary and comparison.hybrid_summary.avg_duration_ms is not none %}
+        {{ comparison.hybrid_summary.avg_duration_ms }} ms
+      {% else %}
+        N/A
+      {% endif %}
+    </div>
+    <div class="kpi-note">
+      {% if comparison.avg_duration_delta_ms is not none %}
+        Delta vs classical: {{ '%+0.2f'|format(comparison.avg_duration_delta_ms) }} ms
+      {% else %}
+        End-to-end CLI probe timing
+      {% endif %}
+    </div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-label">OpenSSL Probe Environment</div>
+    <div class="kpi-value" style="font-size: 1rem;">{{ experiment.openssl_version or 'Unavailable' }}</div>
+    <div class="kpi-note">Python SSL: {{ experiment.python_ssl_version }}</div>
+  </div>
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Classical vs. Hybrid Profile Comparison</h2>
+  <p class="help-text" style="margin-top: 0;">{{ comparison.timing_note }}</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Profile</th>
+          <th>Trials (OK / Fail)</th>
+          <th>Hybrid / Fallback</th>
+          <th>Duration (avg / min / max ms)</th>
+          <th>Observed TLS / Cipher / KEX</th>
+          <th>Cert Auth Separation</th>
+          <th>Confidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in comparison.profile_summaries %}
+          <tr>
+            <td>
+              <strong>{{ s.profile_label }}</strong>
+              <span class="badge {{ 'badge-info' if s.profile_category == 'Hybrid' else 'badge-neutral' }}">{{ s.profile_category }}</span>
+            </td>
+            <td>{{ s.successful_trials }}/{{ s.total_trials }} OK ({{ s.failed_trials }} fail)</td>
+            <td>
+              {% if s.profile_category == 'Hybrid' %}
+                {{ s.hybrid_confirmation_rate_pct }}% hybrid · {{ s.classical_fallback_trials }} fallback
+              {% else %}
+                {{ s.classical_negotiation_rate_pct }}% classical
+              {% endif %}
+            </td>
+            <td class="mono">
+              {% if s.avg_duration_ms is not none %}
+                {{ s.avg_duration_ms }} / {{ s.min_duration_ms }} / {{ s.max_duration_ms }}
+              {% else %}
+                N/A
+              {% endif %}
+            </td>
+            <td class="mono" style="font-size: 0.82rem;">
+              TLS: {{ s.observed_tls_versions|join(', ') or 'N/A' }}<br>
+              Cipher: {{ s.observed_ciphers|join(', ') or 'N/A' }}<br>
+              KEX: {{ s.observed_kex_groups|join(', ') or 'None' }}
+            </td>
+            <td style="font-size: 0.84rem;">{{ s.cert_auth_classifications|join(', ') or 'Unknown' }}</td>
+            <td><span class="badge badge-info">{{ s.evidence_confidence }}</span></td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if comparison.compatibility_observations %}
+    <div style="margin-top: 12px;">
+      <strong>Compatibility &amp; Security Observations:</strong>
+      <ul style="margin: 6px 0 0 18px; font-size: 0.9rem;">
+        {% for obs in comparison.compatibility_observations %}
+          <li>{{ obs }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+</section>
+
+<section class="card" style="margin-bottom: 20px;">
+  <h2 class="card-title">Individual Trial Evidence ({{ experiment.trials|length }} Trials)</h2>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Profile</th>
+          <th>Outcome</th>
+          <th>TLS / Cipher</th>
+          <th>Key Exchange Group</th>
+          <th>Cert Key &amp; Sig (Auth Classification)</th>
+          <th>Duration</th>
+          <th>Detail / Failure Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for t in experiment.trials %}
+          <tr>
+            <td>{{ t.trial_index }}</td>
+            <td><strong>{{ t.profile_key }}</strong></td>
+            <td>
+              <span class="badge {{ 'badge-success' if t.outcome_status in ['Hybrid group confirmed', 'Classical group negotiated'] else 'badge-warning' if t.outcome_status in ['Classical fallback', 'Probe unavailable', 'Inconclusive'] else 'badge-danger' }}">
+                {{ t.outcome_status }}
+              </span>
+            </td>
+            <td class="mono" style="font-size: 0.82rem;">{{ t.tls_version or 'N/A' }} / {{ t.cipher_suite or 'N/A' }}</td>
+            <td class="mono">{{ t.observed_kex_group or 'Not observed' }}</td>
+            <td style="font-size: 0.82rem;">
+              {{ t.cert_pubkey_type or 'Unknown' }} ({{ t.cert_pubkey_bits or '?' }}-bit) · {{ t.cert_signature_alg or 'Unknown' }}<br>
+              <span class="help-text">{{ t.cert_auth_classification }}</span>
+            </td>
+            <td class="mono">{% if t.duration_ms is not none %}{{ t.duration_ms }} ms{% else %}N/A{% endif %}</td>
+            <td style="font-size: 0.82rem;">{{ t.failure_reason or 'Handshake evidence confirmed' }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Research Observations</h2>
+  {% if not g.current_user or g.current_user.role in ['admin', 'analyst'] %}
+    <form method="post" action="{{ url_for('lab.save_notes', experiment_id=experiment.id) }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <textarea name="research_notes" rows="3" placeholder="Document observed compatibility or research conclusions...">{{ experiment.research_notes }}</textarea>
+      </div>
+      <button type="submit" class="btn btn-secondary btn-sm">Save Observations</button>
+    </form>
+  {% else %}
+    <p>{{ experiment.research_notes or 'No research observations recorded.' }}</p>
+  {% endif %}
+</section>
+{% endblock %}

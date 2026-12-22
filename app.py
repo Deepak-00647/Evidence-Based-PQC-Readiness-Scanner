@@ -20,6 +20,7 @@ from web.routes.alerts import alerts_bp
 from web.routes.assets import assets_bp
 from web.routes.auth import auth_bp
 from web.routes.dashboard import dashboard_bp
+from web.routes.lab import lab_bp
 from web.routes.monitoring import monitoring_bp
 from web.routes.pcap import pcap_bp
 from web.routes.reports import reports_bp
@@ -92,6 +93,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(monitoring_bp)
     app.register_blueprint(alerts_bp)
     app.register_blueprint(risk_bp)
+    app.register_blueprint(lab_bp)
     app.register_blueprint(pcap_bp)
     app.register_blueprint(reports_bp)
 

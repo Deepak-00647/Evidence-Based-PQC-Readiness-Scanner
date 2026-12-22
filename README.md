@@ -2,7 +2,7 @@
 
 **Official Project Title:** *Evidence-Based PQC Readiness and HNDL Risk Scanner for TLS Endpoints*
 
-**Project Phase Status:** Phase 4 Complete (Advanced Cryptographic Risk Intelligence and Migration Prioritization). Phases 5–6 are planned future development stages and are **not** yet implemented.
+**Project Phase Status:** Phase 5 Complete (Controlled PQC Research and Hybrid Handshake Testing Laboratory — Essential Core). Phase 6 is a planned future development stage and is **not** yet implemented.
 
 ---
 
@@ -90,7 +90,8 @@ Traditional TLS inspection tools (such as generic SSL checkers or manual `openss
 11. **Continuous Monitoring & Scheduler (`monitoring/service.py`, `monitoring/engine.py`, `monitoring/scheduler.py`, `web/routes/monitoring.py`):** Persists recurring schedules (`MonitoringSchedule`) and execution audit logs (`MonitoringExecution`) in SQLite. Supports 6h/12h/24h/7d presets, pause/resume/disable controls, single-instance background execution (`instance/.scheduler.lock` + `WERKZEUG_RUN_MAIN` reloader guard), process-local per-asset scan locks, and full target-policy/DNS-pinning enforcement.
 12. **Cryptographic Change Detection & Alert Management (`monitoring/change_detection.py`, `monitoring/alerts.py`, `web/routes/alerts.py`):** Compares consecutive successful scans of the same asset across 12 TLS/certificate/hybrid properties, classifies severity conservatively (`Critical`, `High`, `Medium`, `Informational`, `Unknown`), evaluates certificate expiry thresholds (`30d`, `14d`, `7d`, `Expired`), deduplicates unresolved alerts using deterministic SHA-256 fingerprints, preserves resolved history, and enforces RBAC + analyst alert isolation.
 13. **Cryptographic Risk Intelligence & Migration Prioritization (`assessment/risk_intelligence.py`, `migration/prioritization.py`, `web/routes/risk.py`):** Evaluates endpoint telemetry, Mosca HNDL urgency, business sensitivity, and unresolved alerts into an explainable deterministic 0–100 Risk Score (`Critical`, `High`, `Medium`, `Low`, `Insufficient Evidence`), keeps TLS key exchange strictly separate from X.509 certificate signatures, ranks fleet assets by migration priority (`P1`–`P4` / `Assess Baseline First`), builds an 8-stage evidence-based migration roadmap, and stores versioned historical `RiskAssessment` snapshots (`methodology_version = Phase4-v2`, `schema_version = 7`).
-14. **PDF Reporting (`reporting/pdf_report.py`):** Exports a structured ReportLab PDF covering scope, telemetry, chain/hostname verification status, HNDL math, recommendations, actions, scan comparisons, tool versions, and academic disclaimers.
+14. **Controlled PQC Research Laboratory (`lab/profiles.py`, `lab/runner.py`, `lab/comparison.py`, `lab/service.py`, `web/routes/lab.py`):** Provides whitelisted classical and hybrid ML-KEM handshake profiles (`X25519`, `P-256`, `X25519MLKEM768`, `SecP256r1MLKEM768`, `TLSv1.2`), executes rate-limited, DNS-pinned OpenSSL CLI trials (`shell=False`, max 6 profiles / 10 trials per profile), measures end-to-end probe duration (`time.perf_counter()`), keeps key exchange strictly separate from classical X.509 certificate authentication, records `Probe unavailable` for unsupported groups, compares Classical vs. Hybrid outcomes from persisted `LabTrial` rows (`schema_version = 8`), and exports Lab Experiment PDF reports.
+15. **PDF Reporting (`reporting/pdf_report.py`):** Exports structured ReportLab PDFs covering scope, telemetry, chain/hostname verification status, safe HNDL math, Phase 4 risk intelligence & methodology versions, recommendations, actions, scan comparisons, Phase 5 Lab experiment reports, tool versions, and academic disclaimers.
 
 ---
 
@@ -113,6 +114,11 @@ quantumaudit/
     scheduler.py            # Single-instance background scheduler + OS file lock
     change_detection.py     # Consecutive successful scan diff engine & cert expiry thresholds
     alerts.py               # Deduplicated SecurityAlert lifecycle & scan integration
+  lab/
+    profiles.py             # Phase 5: Whitelisted classical & hybrid ML-KEM experiment profiles
+    runner.py               # Phase 5: Safe OpenSSL CLI trial executor, timing & cert auth separation
+    comparison.py           # Phase 5: Classical vs Hybrid trial aggregation & compatibility analysis
+    service.py              # Phase 5: Lab orchestration, RBAC/SSRF enforcement & persistence
   storage/
     database.py             # SQLAlchemy engine, SQLite PRAGMA foreign_keys=ON, idempotent migrations
     models.py               # User, SchemaMeta, Asset, ScanResult, Monitoring*, CryptographicChange, SecurityAlert
@@ -205,7 +211,7 @@ Open **http://127.0.0.1:5000** in your browser:
 
 QuantumAudit automatically runs idempotent schema upgrades on startup inside `init_db()` (`storage/database.py`):
 - Existing records in `assets`, `scan_results`, `assessment_findings`, `migration_actions`, and `pcap_analyses` are **preserved**.
-- Phase 1–4 schema updates add separated certificate columns (`cert_chain_verified`, `cert_hostname_verified`, `resolved_ip`, etc.), ownership columns (`assets.created_by_user_id`, `pcap_analyses.uploaded_by_user_id`), Phase 2 tables (`monitoring_schedules`, `monitoring_executions`), Phase 3 tables (`cryptographic_changes`, `security_alerts`), and Phase 4 historical tracking (`risk_assessments` with `methodology_version` preserving legacy `Phase4-v1` records alongside `Phase4-v2`), recording `schema_version = 7` in `schema_meta`.
+- Phase 1–5 schema updates add separated certificate columns (`cert_chain_verified`, `cert_hostname_verified`, `resolved_ip`, etc.), ownership columns (`assets.created_by_user_id`, `pcap_analyses.uploaded_by_user_id`), Phase 2 tables (`monitoring_schedules`, `monitoring_executions`), Phase 3 tables (`cryptographic_changes`, `security_alerts`), Phase 4 historical tracking (`risk_assessments` with `methodology_version` preserving legacy `Phase4-v1` records alongside `Phase4-v2`), and Phase 5 lab tables (`lab_experiments`, `lab_trials`), recording `schema_version = 8` in `schema_meta`.
 - Legacy IP-literal scans where hostname checking was previously skipped are conservatively backfilled with `cert_hostname_verified = 0` and `cert_verified = 0` rather than falsely retaining full verification.
 - Recommended before upgrading an important database file: back up `instance\quantumaudit.db`, then run `.\.venv\Scripts\python.exe app.py` (or import `create_app()`).
 
@@ -286,5 +292,4 @@ Reproduce live configuration-change detection and alert management without fabri
 
 ## Future Development Roadmap (Planned — Not Yet Implemented)
 
-- **Phase 5:** Controlled PQC Research Laboratory.
 - **Phase 6:** Advanced Reporting, Final Testing, and Deployment.

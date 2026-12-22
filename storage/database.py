@@ -11,7 +11,7 @@ from sqlalchemy.orm import DeclarativeBase, scoped_session, sessionmaker
 
 logger = logging.getLogger("quantumaudit.database")
 
-CURRENT_SCHEMA_VERSION = "7"
+CURRENT_SCHEMA_VERSION = "8"
 
 
 class Base(DeclarativeBase):

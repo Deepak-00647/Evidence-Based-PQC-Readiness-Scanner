@@ -21,13 +21,14 @@ from assessment.risk_intelligence import (
 )
 from assets.service import scan_to_dict
 from history.comparison import compare_scans
+from lab.comparison import compare_experiment_trials
 from migration.prioritization import (
     PRIORITY_FORMULA_DOC,
     build_migration_roadmap,
     prioritize_single_asset,
 )
 from migration.recommendations import generate_recommendations
-from storage.models import Asset, RiskAssessment
+from storage.models import Asset, LabExperiment, RiskAssessment
 
 
 def _safe_asset_hndl(asset: Asset):
@@ -592,6 +593,217 @@ def build_audit_pdf(
             body_style,
         )
     )
+
+    doc.build(story)
+    return buffer.getvalue()
+
+
+def build_lab_experiment_pdf(
+    experiment: LabExperiment,
+    *,
+    app_version: str = "5.0.0-phase5",
+) -> bytes:
+    """Generate a structured PDF report for a Phase 5 Controlled PQC Lab experiment."""
+    buffer = BytesIO()
+    title = f"QuantumAudit PQC Lab Experiment #{experiment.id} — {experiment.title}"
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=A4,
+        leftMargin=16 * mm,
+        rightMargin=16 * mm,
+        topMargin=16 * mm,
+        bottomMargin=16 * mm,
+        title=title,
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "QA_LabTitle",
+        parent=styles["Heading1"],
+        fontSize=16,
+        leading=20,
+        textColor=colors.HexColor("#0F172A"),
+        spaceAfter=6,
+    )
+    h2_style = ParagraphStyle(
+        "QA_LabH2",
+        parent=styles["Heading2"],
+        fontSize=12,
+        leading=15,
+        textColor=colors.HexColor("#1E3A8A"),
+        spaceBefore=8,
+        spaceAfter=4,
+    )
+    body_style = ParagraphStyle(
+        "QA_LabBody",
+        parent=styles["BodyText"],
+        fontSize=8.8,
+        leading=12,
+        textColor=colors.HexColor("#1F2937"),
+    )
+    cell_style = ParagraphStyle(
+        "QA_LabCell",
+        parent=styles["BodyText"],
+        fontSize=7.8,
+        leading=10,
+        textColor=colors.HexColor("#1F2937"),
+    )
+    cell_bold = ParagraphStyle(
+        "QA_LabCellBold",
+        parent=cell_style,
+        fontName="Helvetica-Bold",
+        textColor=colors.white,
+    )
+    disclaimer_style = ParagraphStyle(
+        "QA_LabDisclaimer",
+        parent=body_style,
+        backColor=colors.HexColor("#FEF3C7"),
+        borderColor=colors.HexColor("#D97706"),
+        borderWidth=0.6,
+        borderPadding=6,
+        textColor=colors.HexColor("#78350F"),
+    )
+
+    comparison = compare_experiment_trials(experiment.trials)
+    created_str = (
+        experiment.created_at.strftime("%Y-%m-%d %H:%M UTC") if experiment.created_at else "N/A"
+    )
+
+    story: list[Any] = [
+        _p(title, title_style),
+        _p(
+            f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} | "
+            f"Experiment Created: {created_str} | Tool: QuantumAudit v{app_version}",
+            body_style,
+        ),
+        Spacer(1, 5),
+        _p(
+            "CONTROLLED RESEARCH NOTICE: Hybrid PQC key exchange confirmation covers key exchange "
+            "only and NEVER implies post-quantum certificate authentication. "
+            + comparison.timing_note,
+            disclaimer_style,
+        ),
+        Spacer(1, 6),
+        _p("1. Experiment Scope & Environment", h2_style),
+        _p(
+            f"Target: {experiment.target_host}:{experiment.target_port} "
+            f"(Pinned IP: {experiment.resolved_ip or 'N/A'}, Mode: {experiment.environment_mode}) | "
+            f"Status: {experiment.status} | Trials/Profile: {experiment.trials_per_profile}",
+            body_style,
+        ),
+        _p(
+            f"OpenSSL CLI: {experiment.openssl_version or 'Unavailable'} | "
+            f"Python SSL: {experiment.python_ssl_version}",
+            body_style,
+        ),
+        Spacer(1, 6),
+        _p("2. Classical vs. Hybrid Profile Comparison", h2_style),
+    ]
+
+    comp_rows = [
+        [
+            _p("Profile", cell_bold),
+            _p("OK / Total", cell_bold),
+            _p("Hybrid / Fallback", cell_bold),
+            _p("Avg / Min / Max (ms)", cell_bold),
+            _p("Observed KEX & Cert Auth", cell_bold),
+        ]
+    ]
+    for s in comparison.profile_summaries:
+        dur_txt = (
+            f"{s.avg_duration_ms} / {s.min_duration_ms} / {s.max_duration_ms}"
+            if s.avg_duration_ms is not None
+            else "N/A"
+        )
+        rate_txt = (
+            f"{s.hybrid_confirmation_rate_pct}% hybrid ({s.classical_fallback_trials} fallback)"
+            if s.profile_category == "Hybrid"
+            else f"{s.classical_negotiation_rate_pct}% classical"
+        )
+        kex_cert = (
+            f"TLS: {', '.join(s.observed_tls_versions) or 'N/A'}\n"
+            f"KEX: {', '.join(s.observed_kex_groups) or 'None'}\n"
+            f"Auth: {', '.join(s.cert_auth_classifications) or 'Unknown'}"
+        )
+        comp_rows.append(
+            [
+                _p(f"{s.profile_label} [{s.profile_category}]", cell_style),
+                _p(f"{s.successful_trials}/{s.total_trials} ({s.failed_trials} fail)", cell_style),
+                _p(rate_txt, cell_style),
+                _p(dur_txt, cell_style),
+                _p(kex_cert, cell_style),
+            ]
+        )
+
+    ct = Table(comp_rows, colWidths=[46 * mm, 24 * mm, 32 * mm, 28 * mm, 48 * mm], repeatRows=1)
+    ct.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("PADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    story.append(ct)
+
+    if comparison.compatibility_observations:
+        story.append(Spacer(1, 5))
+        story.append(_p("Compatibility & Research Findings:", body_style))
+        for obs in comparison.compatibility_observations:
+            story.append(_p(f"- {obs}", cell_style))
+
+    story.append(Spacer(1, 6))
+    story.append(_p(f"3. Individual Trial Evidence ({len(experiment.trials)} Trials)", h2_style))
+    t_rows = [
+        [
+            _p("#", cell_bold),
+            _p("Profile", cell_bold),
+            _p("Outcome", cell_bold),
+            _p("TLS / Cipher / KEX", cell_bold),
+            _p("Cert Auth (Separated)", cell_bold),
+            _p("Duration", cell_bold),
+        ]
+    ]
+    for t in experiment.trials:
+        dur_cell = f"{t.duration_ms} ms" if t.duration_ms is not None else "N/A"
+        tech_cell = (
+            f"{t.tls_version or 'N/A'} / {t.cipher_suite or 'N/A'}\n"
+            f"KEX: {t.observed_kex_group or 'Not observed'}"
+        )
+        cert_cell = (
+            f"{t.cert_pubkey_type or 'Unknown'} ({t.cert_pubkey_bits or '?'}-bit) · "
+            f"{t.cert_signature_alg or 'Unknown'}\n{t.cert_auth_classification}"
+        )
+        t_rows.append(
+            [
+                _p(str(t.trial_index), cell_style),
+                _p(t.profile_key, cell_style),
+                _p(t.outcome_status, cell_style),
+                _p(tech_cell, cell_style),
+                _p(cert_cell, cell_style),
+                _p(dur_cell, cell_style),
+            ]
+        )
+    tt = Table(t_rows, colWidths=[10 * mm, 34 * mm, 30 * mm, 44 * mm, 42 * mm, 18 * mm], repeatRows=1)
+    tt.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CBD5E1")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("PADDING", (0, 0), (-1, -1), 3),
+            ]
+        )
+    )
+    story.append(tt)
+
+    if experiment.research_notes:
+        story.append(Spacer(1, 6))
+        story.append(_p("4. Analyst Research Observations", h2_style))
+        story.append(_p(experiment.research_notes, body_style))
 
     doc.build(story)
     return buffer.getvalue()

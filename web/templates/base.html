@@ -20,6 +20,7 @@
         <a href="{{ url_for('monitoring.index') }}" class="{% if request.blueprint == 'monitoring' %}active{% endif %}">Monitoring</a>
         <a href="{{ url_for('alerts.list_alerts') }}" class="{% if request.blueprint == 'alerts' %}active{% endif %}">Alerts</a>
         <a href="{{ url_for('risk.overview') }}" class="{% if request.blueprint == 'risk' %}active{% endif %}">Risk Intelligence</a>
+        <a href="{{ url_for('lab.index') }}" class="{% if request.blueprint == 'lab' %}active{% endif %}">PQC Lab</a>
         <a href="{{ url_for('assets.hndl_calculator') }}" class="{% if request.endpoint == 'assets.hndl_calculator' %}active{% endif %}">HNDL Calculator</a>
         <a href="{{ url_for('actions.list_actions') }}" class="{% if request.blueprint == 'actions' %}active{% endif %}">Migration Actions</a>
         <a href="{{ url_for('pcap.index') }}" class="{% if request.blueprint == 'pcap' %}active{% endif %}">PCAP Inspector</a>

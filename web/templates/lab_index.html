@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block title %}Controlled PQC Research Lab{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1>Controlled PQC Research &amp; Hybrid Handshake Laboratory</h1>
+    <p class="page-subtitle">Run reproducible classical vs. hybrid ML-KEM handshake experiments against authorized local or lab TLS endpoints.</p>
+  </div>
+  <div class="header-actions">
+    <a href="{{ url_for('reports.tools_status') }}" class="btn btn-secondary">OpenSSL &amp; Local Server Guide</a>
+  </div>
+</div>
+
+<section class="grid grid-2" style="margin-bottom: 20px;">
+  <div class="card">
+    <h2 class="card-title">Laboratory Environment Capabilities</h2>
+    <div class="kv-list">
+      <div class="kv-key">OpenSSL CLI</div>
+      <div class="kv-val mono">{{ env_caps.openssl_version or 'Unavailable' }}</div>
+      <div class="kv-key">Executable Path</div>
+      <div class="kv-val mono">{{ env_caps.binary_path or 'Not configured' }}</div>
+      <div class="kv-key">Status</div>
+      <div class="kv-val">
+        <span class="badge {{ 'badge-success' if env_caps.available else 'badge-warning' }}">
+          {{ 'Available' if env_caps.available else 'Unavailable' }}
+        </span>
+      </div>
+      <div class="kv-key">Supported TLS Groups</div>
+      <div class="kv-val mono" style="font-size: 0.82rem;">
+        {% if env_caps.supported_groups %}
+          {{ env_caps.supported_groups|sort|join(', ') }}
+        {% else %}
+          None detected
+        {% endif %}
+      </div>
+    </div>
+    <p class="help-text" style="margin-top: 10px;">
+      Unsupported hybrid groups automatically record <span class="mono">Probe unavailable</span> without fabricating results.
+      Hybrid key exchange never implies post-quantum certificate authentication.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Launch Controlled Experiment</h2>
+    {% if g.current_user and g.current_user.role == 'viewer' %}
+      <div class="alert alert-info">Viewer accounts have read-only access to laboratory history and reports.</div>
+    {% else %}
+      <form method="post" action="{{ url_for('lab.run_experiment') }}">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="title">Experiment Title *</label>
+          <input type="text" id="title" name="title" required value="Classical vs Hybrid ML-KEM Lab Comparison">
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="asset_id">Registered Asset (optional)</label>
+            <select id="asset_id" name="asset_id">
+              <option value="">— Use Custom Local/Authorized Host —</option>
+              {% for a in assets %}
+                <option value="{{ a.id }}">{{ a.name }} ({{ a.host }}:{{ a.port }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="trials_per_profile">Trials per Profile (1&ndash;{{ max_trials }})</label>
+            <input type="number" id="trials_per_profile" name="trials_per_profile" min="1" max="{{ max_trials }}" value="2" required>
+          </div>
+          <div class="form-group">
+            <label for="host">Custom Host (if no asset selected)</label>
+            <input type="text" id="host" name="host" value="127.0.0.1" placeholder="127.0.0.1 or localhost">
+          </div>
+          <div class="form-group">
+            <label for="port">Custom Port</label>
+            <input type="number" id="port" name="port" min="1" max="65535" value="8443">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Select Profiles (1&ndash;{{ max_profiles }})</label>
+          <div style="display: grid; gap: 6px; margin-top: 4px;">
+            {% for p in profiles %}
+              <label style="display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 0.88rem;">
+                <input type="checkbox" name="profiles" value="{{ p.key }}" {% if p.key in ['classical_x25519', 'hybrid_x25519mlkem768_fallback'] %}checked{% endif %} style="width: auto; margin-top: 3px;">
+                <span>
+                  <strong>{{ p.label }}</strong> <span class="badge {{ 'badge-info' if p.category == 'Hybrid' else 'badge-neutral' }}">{{ p.category }}</span>
+                  <span class="help-text" style="display: block;">{{ p.tls_flag }} · groups=<span class="mono">{{ p.offered_groups }}</span> — {{ p.description }}</span>
+                </span>
+              </label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="research_notes">Research Observations (optional)</label>
+          <textarea id="research_notes" name="research_notes" rows="2" placeholder="Record server configuration or hypothesis..."></textarea>
+        </div>
+        <div class="form-group">
+          <label style="display: flex; align-items: center; gap: 8px; font-weight: 500;">
+            <input type="checkbox" name="confirm_authorized" value="yes" required style="width: auto;">
+            I confirm this target is a local lab or explicitly authorized TLS endpoint.
+          </label>
+        </div>
+        <button type="submit" class="btn btn-primary">Run Controlled Experiment</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2 class="card-title">Experiment History ({{ experiments|length }})</h2>
+  {% if not experiments %}
+    <div class="empty-state">No laboratory experiments recorded yet.</div>
+  {% else %}
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Experiment</th>
+            <th>Target</th>
+            <th>Trials</th>
+            <th>Status</th>
+            <th>Created (UTC)</th>
+            <th>Inspect</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for exp in experiments %}
+            <tr>
+              <td>#{{ exp.id }}</td>
+              <td>
+                <strong>{{ exp.title }}</strong>
+                <div class="help-text mono">{{ exp.openssl_version or 'No OpenSSL CLI' }}</div>
+              </td>
+              <td class="mono">{{ exp.target_host }}:{{ exp.target_port }}</td>
+              <td>{{ exp.trials|length }} ({{ exp.trials_per_profile }}/profile)</td>
+              <td>
+                <span class="badge {{ 'badge-success' if exp.status == 'Completed' else 'badge-warning' if exp.status == 'Partial' else 'badge-danger' }}">
+                  {{ exp.status }}
+                </span>
+              </td>
+              <td>{{ exp.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+              <td>
+                <a href="{{ url_for('lab.experiment_detail', experiment_id=exp.id) }}" class="btn btn-secondary btn-sm">Details</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</section>
+{% endblock %}

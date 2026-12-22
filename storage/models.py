@@ -432,3 +432,98 @@ class RiskAssessment(Base):
     def methodology_label(self) -> str:
         """User-facing methodology label preserving legacy vs current distinction."""
         return "Current Methodology" if self.is_current_methodology else "Legacy Methodology"
+
+
+class LabExperiment(Base):
+    """Phase 5: Controlled PQC research & hybrid handshake experiment batch."""
+
+    __tablename__ = "lab_experiments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    asset_id: Mapped[int | None] = mapped_column(
+        ForeignKey("assets.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    target_host: Mapped[str] = mapped_column(String(255), nullable=False)
+    target_port: Mapped[int] = mapped_column(Integer, nullable=False, default=443)
+    resolved_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sni_used: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    environment_mode: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="authorized_endpoint"
+    )
+    openssl_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    python_ssl_version: Mapped[str] = mapped_column(String(128), nullable=False)
+    trials_per_profile: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="Completed")
+    research_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    asset: Mapped["Asset | None"] = relationship("Asset")
+    trials: Mapped[list["LabTrial"]] = relationship(
+        "LabTrial",
+        back_populates="experiment",
+        cascade="all, delete-orphan",
+        order_by="LabTrial.id",
+    )
+
+
+class LabTrial(Base):
+    """Phase 5: Immutable individual TLS/PQC handshake trial recorded during a LabExperiment."""
+
+    __tablename__ = "lab_trials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    experiment_id: Mapped[int] = mapped_column(
+        ForeignKey("lab_experiments.id", ondelete="CASCADE"), nullable=False
+    )
+    profile_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    profile_label: Mapped[str] = mapped_column(String(128), nullable=False)
+    profile_category: Mapped[str] = mapped_column(String(32), nullable=False)  # Classical | Hybrid
+    trial_index: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    offered_groups: Mapped[str] = mapped_column(String(128), nullable=False)
+    tls_flag: Mapped[str] = mapped_column(String(24), nullable=False)
+
+    outcome_status: Mapped[str] = mapped_column(String(64), nullable=False)
+    tls_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cipher_suite: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    observed_kex_group: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    kex_source: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="Unavailable / Not observable"
+    )
+
+    cert_pubkey_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cert_pubkey_bits: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cert_signature_alg: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    cert_auth_classification: Mapped[str] = mapped_column(
+        String(64), nullable=False, default="Unknown / Not observed"
+    )
+
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence_confidence: Mapped[str] = mapped_column(String(32), nullable=False, default="Unknown")
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    raw_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    executed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow
+    )
+
+    experiment: Mapped["LabExperiment"] = relationship("LabExperiment", back_populates="trials")
+
+    @property
+    def effective_methodology_version(self) -> str:
+        """Return stored methodology version, falling back to formula_version for legacy records."""
+        return (self.methodology_version or self.formula_version or "Phase4-v1").strip()
+
+    @property
+    def is_current_methodology(self) -> bool:
+        """True when this record was produced under the current Phase4-v2 methodology."""
+        return self.effective_methodology_version == "Phase4-v2"
+
+    @property
+    def methodology_label(self) -> str:
+        """User-facing methodology label preserving legacy vs current distinction."""
+        return "Current Methodology" if self.is_current_methodology else "Legacy Methodology"

@@ -347,8 +347,20 @@ def test_schema_upgrade_preserves_existing_records_and_enforces_fks(tmp_path: Pa
 
 
 def test_ssrf_target_policy_and_scan_rate_limiter():
-    # Cloud metadata / link-local, unspecified, multicast, and non-loopback reserved always blocked
-    for blocked in ("169.254.169.254", "0.0.0.0", "224.0.0.1", "240.0.0.1"):
+    # Cloud metadata / link-local, unspecified, multicast, CGNAT (100.64.0.0/10), and non-loopback reserved always blocked
+    for blocked in (
+        "169.254.169.254",
+        "0.0.0.0",
+        "224.0.0.1",
+        "240.0.0.1",
+        "100.64.0.1",
+        "100.127.255.254",
+        "::ffff:169.254.169.254",
+        "::ffff:100.64.0.1",
+        "::ffff:0.0.0.0",
+        "::ffff:224.0.0.1",
+        "::ffff:240.0.0.1",
+    ):
         with pytest.raises(ValidationError):
             resolve_and_validate_target(blocked, 443, policy=TargetPolicy(allow_loopback=True, allow_private=True))
 
@@ -356,13 +368,17 @@ def test_ssrf_target_policy_and_scan_rate_limiter():
     assert resolve_and_validate_target("::1", 8443, policy=TargetPolicy(allow_loopback=True)).resolved_ip == "::1"
     assert resolve_and_validate_target("localhost", 8443, policy=TargetPolicy(allow_loopback=True)).resolved_ip == "127.0.0.1"
 
-    # Loopback & private policy flags enforced
+    # Loopback & private policy flags enforced (including IPv4-mapped IPv6 bypass attempts)
     with pytest.raises(ValidationError):
         resolve_and_validate_target("127.0.0.1", 8443, policy=TargetPolicy(allow_loopback=False))
     with pytest.raises(ValidationError):
         resolve_and_validate_target("::1", 8443, policy=TargetPolicy(allow_loopback=False))
     with pytest.raises(ValidationError):
+        resolve_and_validate_target("::ffff:127.0.0.1", 8443, policy=TargetPolicy(allow_loopback=False))
+    with pytest.raises(ValidationError):
         resolve_and_validate_target("10.0.0.5", 443, policy=TargetPolicy(allow_private=False))
+    with pytest.raises(ValidationError):
+        resolve_and_validate_target("::ffff:10.0.0.5", 443, policy=TargetPolicy(allow_private=False))
 
     # Explicit allowlist enforcement
     strict = TargetPolicy(allow_loopback=True, allow_private=True, allowed_hosts=("127.0.0.1",))
